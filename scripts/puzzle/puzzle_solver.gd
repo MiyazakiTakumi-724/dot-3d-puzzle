@@ -1,45 +1,113 @@
 class_name PuzzleSolver
 extends RefCounted
-## ステージを幅優先で解いて、最短の手数と手順を返す（カメラは自由に回せるので、幻の橋はいつでも渡れるとみなす）。
+## ステージを幅優先で解いて、最短の手数と手順を返す。
 ## 目標ターン数はここで決めないので、par を外して（0にして）解く。
 
-const ACTIONS := ["move", "drop", "ladder"]
+## 試す行動（行動の名前と向き。drop の -1 は浮き足場から真下へ、descend は真下へ降りる）。
+const ACTIONS := [["move", 0], ["move", 1], ["move", 2], ["move", 3], ["drop", 0], ["drop", 1], ["drop", 2], ["drop", 3],
+	["drop", -1], ["descend", -1], ["ladder", 0], ["ladder", 1], ["ladder", 2], ["ladder", 3]]
+const DIR_NAMES := ["N", "E", "S", "W"]
 
 ## 返り値：{"turns": 最短の手数（解けなければ -1）, "moves": [[行動, 向き], ...], "states": 調べた局面の数}
-static func solve(stage: StageData, max_states := 300000) -> Dictionary:
+static func solve(stage: StageData, max_states := 3000000) -> Dictionary:
 	var par := stage.par
 	stage.par = 0
 	var start := PuzzleState.create(stage)
+	var acts := _useful_actions(stage)
 	var seen := {start.key(): true}
-	var frontier: Array = [[start, []]]
+	# 手順は親をたどって作る（局面ごとに配列を写さない）。nodes[i] = [親の番号, 行動の番号]
+	var nodes: Array = [[-1, -1]]
+	var frontier: Array = [[start, 0]]
 	var count := 0
 	var answer := {"turns": -1, "moves": [], "states": 0}
 	while not frontier.is_empty() and count < max_states:
 		var next: Array = []
 		for item in frontier:
 			var s: PuzzleState = item[0]
-			for a in ACTIONS:
-				for d in 4:
-					var t := s.clone()
-					if not t.act(a, d, -1):
-						continue
-					count += 1
-					if t.result == PuzzleState.Result.CLEARED:
-						answer = {"turns": t.turn, "moves": item[1] + [[a, d]], "states": count}
-						stage.par = par
-						return answer
-					if t.result != PuzzleState.Result.PLAYING:
-						continue
-					var k := t.key()
-					if seen.has(k):
-						continue
-					seen[k] = true
-					next.append([t, item[1] + [[a, d]]])
+			for ai in acts.size():
+				var a: Array = acts[ai]
+				if not _possible(s, a):
+					continue
+				var t := s.clone()
+				if not t.act(a[0], a[1], -1):
+					continue
+				count += 1
+				if t.result == PuzzleState.Result.CLEARED:
+					var moves: Array = [a]
+					var n: int = item[1]
+					while n > 0:
+						moves.push_front(acts[nodes[n][1]])
+						n = nodes[n][0]
+					stage.par = par
+					return {"turns": t.turn, "moves": moves, "states": count}
+				if t.result != PuzzleState.Result.PLAYING:
+					continue
+				var k := t.key()
+				if seen.has(k):
+					continue
+				seen[k] = true
+				nodes.append([item[1], ai])
+				next.append([t, nodes.size() - 1])
 		frontier = next
 	answer["states"] = count
 	stage.par = par
 	return answer
 
+## ステージにない道具・足場の行動は試さない。
+static func _useful_actions(stage: StageData) -> Array:
+	var platform := false
+	var ladder := false
+	for e in stage.entities:
+		if e["type"] == "platform":
+			platform = true
+		if e["type"] == "item" and e.get("kind", "") == "ladder":
+			ladder = true
+	var out: Array = []
+	for a in ACTIONS:
+		if (a[0] == "descend" or (a[0] == "drop" and a[1] < 0)) and not platform:
+			continue
+		if a[0] == "ladder" and not ladder:
+			continue
+		out.append(a)
+	return out
+
+## 写す前に、できない行動をはぶく（速くするため）。
+static func _possible(s: PuzzleState, a: Array) -> bool:
+	match a[0]:
+		"move":
+			return s.can_move(a[1])
+		"drop":
+			return s.can_drop(a[1])
+		"ladder":
+			return s.can_ladder(a[1])
+		"descend":
+			return s.can_descend()
+	return false
+
 ## 目標ターン数：最短 + 最短の25%（切り上げ）、少なくとも +2（docs/design.md 1章）。
 static func par_for(best: int) -> int:
 	return best + maxi(2, ceili(best * 0.25))
+
+## 行動を文字にする（"N"・"drop:E"・"drop:down"・"ladder:S"・"descend"）。ステージの solution と画面の確認の --moves の形。
+static func encode(action: String, dir: int) -> String:
+	if action == "descend":
+		return "descend"
+	var d: String = "down" if dir < 0 else DIR_NAMES[dir]
+	return d if action == "move" else action + ":" + d
+
+static func decode(text: String) -> Array:
+	if text == "descend":
+		return ["descend", -1]
+	var parts := text.split(":")
+	var action := "move" if parts.size() == 1 else parts[0]
+	var d: String = parts[-1]
+	return [action, -1 if d == "down" else DIR_NAMES.find(d)]
+
+## 手順をなぞる。返り値は最後の局面。
+static func replay(stage: StageData, moves: Array) -> PuzzleState:
+	var p := PuzzleState.create(stage)
+	for m in moves:
+		var a: Array = decode(m) if typeof(m) == TYPE_STRING else m
+		if not p.act(a[0], a[1], -1):
+			break
+	return p

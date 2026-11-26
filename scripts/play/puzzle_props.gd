@@ -152,3 +152,176 @@ static func confetti(c: Color) -> VoxelModel:
 		VoxelDraw.fill(m, Vector3i(0, 0, 0), Vector3i(2, 1, 0), c)
 		_cache[key] = m
 	return _cache[key]
+
+## 浮き足場（2026-11-27）：マスいっぱいの、宙に浮いた石の板。上は苔、ふちに木の縁。厚さ PLATFORM_Z（ゲームの座標で半分のpx）。
+## 上の面がちょうど段の高さに来るよう、lift を -PLATFORM_Z / 2 にして置く。
+const PLATFORM_Z := 6
+static func platform() -> VoxelModel:
+	if not _cache.has("platform"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(32, 32, PLATFORM_Z)
+		var stone := Color("8c8478")
+		var moss := Color("7fb35a")
+		var wood := Color("9a6a3e")
+		for x in 32:
+			for y in 32:
+				var edge := mini(mini(x, y), mini(31 - x, 31 - y))
+				for z in PLATFORM_Z:
+					if z <= 1 and edge < 2 - z:
+						continue  # 下は少しすぼめる
+					var c := stone.darkened(0.06 * (PLATFORM_Z - 1 - z))
+					if VoxelDraw.hash3(x, y, z, 5) == 0:
+						c = c.lightened(0.08)
+					if z == PLATFORM_Z - 1:
+						c = moss if VoxelDraw.hash3(x, y, 0, 9) != 0 else moss.lightened(0.15)
+						if edge == 0:
+							c = wood
+					elif z == PLATFORM_Z - 2 and edge == 0:
+						c = wood.darkened(0.15)
+					m.set_voxel(Vector3i(x, y, z), c)
+		_cache["platform"] = VoxelShade.apply(m)
+	return _cache["platform"]
+
+## 浮き足場の下の地面に落ちる影（modulate の a で薄くして置く）。
+static func platform_shade() -> VoxelModel:
+	if not _cache.has("platform_shade"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(32, 32, 1)
+		VoxelDraw.fill(m, Vector3i(1, 1, 0), Vector3i(30, 30, 0), Color(0.08, 0.08, 0.2))
+		_cache["platform_shade"] = m
+	return _cache["platform_shade"]
+
+## 木の箱（2026-11-27）：1段の高さ（16輪切り）。押すと動き、低い所へ落ちる。板と角の金具。
+static func crate() -> VoxelModel:
+	if not _cache.has("crate"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(30, 30, 16)
+		var wood := Color("c08a4e")
+		var dark := Color("7a5030")
+		var metal := Color("6a6c78")
+		for x in 30:
+			for y in 30:
+				for z in 16:
+					var ex := x <= 1 or x >= 28
+					var ey := y <= 1 or y >= 28
+					var ez := z <= 1 or z >= 14
+					var inside := not ex and not ey and not ez
+					if inside:
+						continue
+					var c := wood
+					if (ex and ey) or (ex and ez) or (ey and ez):
+						c = dark  # 角の枠
+						if (ex and ey and ez):
+							c = metal
+					elif ez:
+						c = wood if (x / 6 + y / 30) % 2 == 0 else wood.darkened(0.08)  # 上の板
+						if absi(x - y) <= 1 or absi(x + y - 29) <= 1:
+							c = dark.lightened(0.1)  # ×の板
+					else:
+						var u := y if ex else x
+						if absi(u - z * 30 / 16) <= 1:
+							c = dark.lightened(0.1)  # 横の面の斜めの板
+						elif (u / 7) % 2 == 1:
+							c = wood.darkened(0.07)
+					m.set_voxel(Vector3i(x, y, z), c)
+		_cache["crate"] = VoxelShade.apply(m)
+	return _cache["crate"]
+
+## 水に沈めた箱の頭（水のマスが床になった）。
+static func crate_sunk() -> VoxelModel:
+	if not _cache.has("crate_sunk"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(30, 30, 2)
+		var wood := Color("9a7048")
+		for x in 30:
+			for y in 30:
+				var edge := x <= 1 or y <= 1 or x >= 28 or y >= 28
+				var c := wood.darkened(0.25) if edge else wood
+				if not edge and (absi(x - y) <= 1 or absi(x + y - 29) <= 1):
+					c = wood.darkened(0.3)
+				m.set_voxel(Vector3i(x, y, 0), c.darkened(0.2))
+				m.set_voxel(Vector3i(x, y, 1), c)
+		_cache["crate_sunk"] = VoxelShade.apply(m)
+	return _cache["crate_sunk"]
+
+## 氷の床（2026-11-27）：上の面に張った、水色の氷と白い光の筋（光っているので影は付けない）。
+static func ice() -> VoxelModel:
+	if not _cache.has("ice"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(32, 32, 2)
+		var base := Color("a8dcf0")
+		for x in 32:
+			for y in 32:
+				var c := base if (x + y) % 9 != 0 else base.lightened(0.1)
+				if x == 0 or y == 0 or x == 31 or y == 31:
+					c = base.darkened(0.15)
+				m.set_voxel(Vector3i(x, y, 0), c.darkened(0.1))
+				var streak := absi((x - y) - 6) <= 0 and x > 6 and x < 22 or absi((x - y) + 10) <= 0 and x > 2 and x < 12
+				m.set_voxel(Vector3i(x, y, 1), Color("f4fcff") if streak else c)
+		_cache["ice"] = m
+	return _cache["ice"]
+
+## 鏡（2026-11-27）：マスの対角に立てた板。"/" は地図の左下から右上へ、"\\" は左上から右下へ。射手の弾を直角に曲げる。
+static func mirror(kind: String) -> VoxelModel:
+	var key := "mirror/" + kind
+	if not _cache.has(key):
+		var m := VoxelModel.new()
+		m.size = Vector3i(32, 32, 24)
+		var wood := Color("8a5a32")
+		var glass := Color("bfe4ff")
+		for x in 32:
+			for y in 32:
+				var d := absf(float(x + y) - 31.0) if kind == "/" else absf(float(x - y))
+				var along := (x - y) if kind == "/" else (x + y - 31)
+				if absi(along) > 26:
+					continue
+				for z in 24:
+					var c: Color
+					if z <= 2:
+						if d > 3.0:
+							continue
+						c = wood.darkened(0.1)
+					elif d <= 1.0:
+						var frame := absi(along) >= 23 or z >= 22
+						c = wood if frame else glass
+						if not frame and (along + z * 2) % 17 == 0:
+							c = Color("ffffff")
+						if not frame and d > 0.5:
+							c = glass.darkened(0.2)
+					else:
+						continue
+					m.set_voxel(Vector3i(x, y, z), c)
+		_cache[key] = VoxelShade.apply(m)
+	return _cache[key]
+
+## 図鑑に出す、地形のギミックの小さな台（水・動く床・崩れる床）。
+static func tile(kind: String) -> VoxelModel:
+	var key := "tile/" + kind
+	if not _cache.has(key):
+		var m := VoxelModel.new()
+		m.size = Vector3i(28, 28, 10)
+		var side := Color("7a6a58")
+		var top := Color("8fbf5a")
+		match kind:
+			"water":
+				top = Color("4a9ad8")
+			"lift":
+				side = Color("6a707c")
+				top = Color("9aa0ac")
+			"crumble":
+				top = Color("a08060")
+		for x in 28:
+			for y in 28:
+				for z in 10:
+					var c := side.darkened(0.04 * (9 - z))
+					if z == 9:
+						c = top
+						if kind == "water" and (x + y * 2) % 9 == 0:
+							c = top.lightened(0.3)
+						if kind == "lift" and (mini(x, 27 - x) < 4 and mini(y, 27 - y) < 4):
+							c = Color("ffd27a")
+						if kind == "crumble" and (absi(x - y) == 2 or absi(x + y - 27) == 5 and x > 8):
+							c = Color("3a2a20")
+					m.set_voxel(Vector3i(x, y, z), c)
+		_cache[key] = VoxelShade.apply(m)
+	return _cache[key]

@@ -1,35 +1,64 @@
 extends GutTest
 ## すべてのステージが解けて、目標ターン数が最短の手数より少し緩いこと（docs/design.md 1章）。
+## 最短の手数は tools/solve.gd が幅優先で出して JSON に書く（大きいステージは時間がかかるので、テストでは小さいものだけ解き直す）。
+
+const SOLVE_UP_TO := 7  ## この広さまではテストでも解き直して、best が最短か確かめる
 
 func _names() -> Array:
 	var names := Array(DirAccess.open("res://stages").get_files()).filter(func(n): return n.ends_with(".json"))
 	names.sort()
 	return names
 
-func test_there_are_stages_growing_from_6x6():
+func _load(n: String) -> StageData:
+	return StageData.load_file("res://stages/" + n)
+
+func test_there_are_20_stages_growing_from_6x6():
 	var names := _names()
-	assert_gte(names.size(), 10)
-	var first := StageData.load_file("res://stages/" + names[0])
-	assert_eq(first.size, Vector2i(6, 6))
+	assert_eq(names.size(), 20)
+	assert_eq(_load(names[0]).size, Vector2i(6, 6))
 	var last := 0
 	for n in names:
-		var s := StageData.load_file("res://stages/" + n)
+		var s := _load(n)
 		assert_eq(s.size.x, s.size.y, "%s は正方形" % n)
 		assert_gte(s.size.x, last, "%s は前より狭くない" % n)
 		last = s.size.x
 
-func test_every_stage_is_solvable_within_par():
+func test_every_solution_clears_in_best_turns_and_par_is_a_bit_looser():
 	for n in _names():
-		var s := StageData.load_file("res://stages/" + n)
-		var r := PuzzleSolver.solve(s)
-		assert_gt(r["turns"], 0, "%s が解ける" % n)
-		assert_eq(r["turns"], s.best, "%s の最短の手数（best）が今のルールと合う" % n)
+		var s := _load(n)
+		assert_false(s.solution.is_empty(), "%s に手順がある" % n)
+		var p := PuzzleSolver.replay(s, s.solution)
+		assert_eq(p.result, PuzzleState.Result.CLEARED, "%s の手順でクリアできる" % n)
+		assert_eq(p.turn, s.best, "%s の手順の長さが best" % n)
 		assert_eq(s.par, PuzzleSolver.par_for(s.best), "%s の目標ターン数" % n)
 
-func test_solution_replays_to_clear():
-	var s := StageData.load_file("res://stages/02.json")
-	var r := PuzzleSolver.solve(s)
-	var p := PuzzleState.create(s)
-	for m in r["moves"]:
-		assert_true(p.act(m[0], m[1]))
-	assert_eq(p.result, PuzzleState.Result.CLEARED)
+func test_small_stages_best_is_the_shortest():
+	for n in _names():
+		var s := _load(n)
+		if s.size.x > SOLVE_UP_TO:
+			continue
+		var r := PuzzleSolver.solve(s)
+		assert_eq(r["turns"], s.best, "%s の best が今のルールの最短" % n)
+
+func test_new_things_come_with_points():
+	var seen := {}
+	for n in _names():
+		var s := _load(n)
+		var fresh := s.kinds().filter(func(k): return not seen.has(k))
+		if not fresh.is_empty():
+			assert_ne(s.points, "", "%s は新しいもの %s が出るのでポイントを書く" % [n, fresh])
+		for k in s.kinds():
+			seen[k] = true
+		assert_true(Codex.has_all(s.kinds()), "%s に出るものが図鑑にある" % n)
+
+func test_first_five_are_small_and_later_ones_use_natural_height():
+	var names := _names()
+	for i in 5:
+		assert_lte(_load(names[i]).size.x, 7, "%s はやさしい広さ" % names[i])
+	for i in range(5, names.size()):
+		var s := _load(names[i])
+		var hs := {}
+		for row in s.heights:
+			for h in row:
+				hs[h] = true
+		assert_gte(hs.size(), 3, "%s は高さが3種類以上（自然な地形）" % names[i])

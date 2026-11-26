@@ -37,12 +37,14 @@ var _drag_left := 0.0
 const DRAG_HOLD := 0.15
 ## 回せないようにする（看板を読む・人と話している間。2026-11-27 ユーザーの指示）。field.gd が毎フレーム決める
 var locked := false
+## Q/E で回すか（パズルでは右ドラッグだけにする。2026-11-27 パズルで足した）
+var key_turn := true
 
 func _process(delta: float) -> void:
 	# 時間がゆっくりになっても、カメラは同じ速さで回る（本当の秒で数える）
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	var turn := 0.0
-	if not locked:
+	if not locked and key_turn:
 		if Input.is_physical_key_pressed(KEY_Q):
 			turn -= 1.0
 		if Input.is_physical_key_pressed(KEY_E):

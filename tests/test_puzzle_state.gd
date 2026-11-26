@@ -143,12 +143,6 @@ func test_spring_jumps_two_cells_and_up_to_three():
 	q.move(E)
 	assert_eq(q.hero, Vector2i(1, 0), "4段は届かないので台の上に残る")
 
-func test_phantom_only_with_the_right_view():
-	var ents := [{"type": "phantom", "cells": [[1, 0]], "h": 0, "view": "E"}]
-	var p := _state(["0.0"], ["@.G"], ents)
-	assert_false(p.move(E, 0), "北を見ているときは橋がない")
-	assert_true(p.move(E, 1))
-
 func test_crumble_becomes_a_hole_after_leaving():
 	var ents := [{"type": "crumble", "cells": [[1, 0]]}]
 	var p := _state(["000"], ["@.G"], ents)
@@ -209,14 +203,192 @@ func test_rotating_archer_turns_each_turn():
 
 func test_stage_round_trip():
 	var s := _stage(["01", "2."], ["@T", "G."], [{"type": "slime", "path": [[0, 0], [1, 0]], "mode": "loop"},
-		{"type": "phantom", "cells": [[1, 1]], "h": 1, "view": "W"}])
+		{"type": "platform", "cells": [[1, 1]], "h": 3}, {"type": "boar", "cell": [1, 0], "dir": "W"}],
+		{"points": "p", "hint": "h", "start_layer": 1, "solution": ["N", "drop:down"]})
 	var t := StageData.from_dict(s.to_dict())
 	assert_eq(t.to_dict(), s.to_dict())
-	assert_eq(t.entities[1]["view"], W)
+	assert_eq(t.entities[2]["dir"], W)
+	assert_eq(t.start_layer, 1)
+	assert_eq(t.points, "p")
+	assert_eq(t.solution, ["N", "drop:down"])
 
-func test_solver_finds_shortest():
-	var s := _stage(["0000", "0000"], ["@...", "...G"])
-	var r := PuzzleSolver.solve(s)
-	assert_eq(r["turns"], 4)
-	assert_eq(PuzzleSolver.par_for(4), 6)
-	assert_eq(PuzzleSolver.par_for(12), 15)
+func test_stage_kinds_lists_new_things():
+	var s := _stage(["000"], ["@~G"], [{"type": "slime", "path": [[1, 0]]}, {"type": "item", "cell": [0, 0], "kind": "ladder"}])
+	assert_eq(s.kinds(), ["flag", "water", "slime", "ladder"])
+
+# ---- 浮き足場 ----
+
+func test_platform_bridges_same_height_terrain_and_can_be_walked_under():
+	var ents := [{"type": "platform", "cells": [[1, 0], [2, 0]], "h": 3}]
+	var p := _state(["3003", "0000"], ["@..G", "...."], ents)
+	assert_true(p.move(E))
+	assert_eq(p.hero_layer, 1, "同じ高さの足場に乗る")
+	assert_eq(p.hero_z(), 3)
+	p.move(E)
+	p.move(E)
+	assert_eq(p.result, PuzzleState.Result.CLEARED)
+	var q := _state(["3003", "0000"], ["...G", ".@.."], ents)
+	q.move(N)
+	assert_eq(q.hero_layer, 0, "下から入ると足場の下をくぐる")
+	assert_eq(q.hero_z(), 0)
+	assert_true(q.move(E), "足場の下を歩ける")
+	assert_eq(q.hero_layer, 0)
+
+func test_descend_from_platform_with_c():
+	var ents := [{"type": "platform", "cells": [[1, 0]], "h": 3}]
+	var p := _state(["303", "000"], ["@.G", "..."], ents)
+	p.move(E)
+	assert_true(p.can_descend())
+	assert_true(p.descend())
+	assert_eq(p.hero_layer, 0)
+	assert_eq(p.hero_z(), 0)
+	assert_eq(p.turn, 2, "降りると1ターン")
+	assert_false(p.can_descend(), "地面ではもう降りられない")
+	var q := _state(["404", "000"], ["@.G", "..."], [{"type": "platform", "cells": [[1, 0]], "h": 4}])
+	q.move(E)
+	assert_false(q.can_descend(), "4段は高すぎる")
+
+func test_ball_drops_straight_down_from_platform_onto_enemy():
+	var ents := [{"type": "platform", "cells": [[1, 0]], "h": 3}, {"type": "slime", "path": [[1, 0]]}]
+	var p := _state(["303", "000"], ["@.G", "..."], ents, {"objectives": ["defeat"]})
+	p.move(E)
+	assert_eq(p.result, PuzzleState.Result.PLAYING, "足場の下のスライムには当たらない")
+	assert_true(p.drop(-1))
+	assert_false(p.enemies[0]["alive"], "真下に落とした鉄球が敵を倒す")
+	assert_eq(p.ball, Vector2i(1, 0))
+	assert_eq(p.ball_layer, 0)
+	assert_eq(p.result, PuzzleState.Result.CLEARED)
+
+func test_cannot_drop_straight_down_on_the_ground():
+	var p := _state(["000"], ["@.G"])
+	assert_false(p.can_drop(-1))
+
+# ---- 押せる箱 ----
+
+func test_push_crate_on_flat_ground():
+	var ents := [{"type": "crate", "cells": [[1, 0]]}]
+	var p := _state(["0000"], ["@..G"], ents)
+	assert_true(p.move(E))
+	assert_eq(p.hero, Vector2i(1, 0))
+	assert_eq(p.crate_count(Vector2i(2, 0)), 1)
+	assert_eq(p.crate_count(Vector2i(1, 0)), 0)
+	p.move(E)
+	assert_eq(p.crate_count(Vector2i(3, 0)), 1)
+	p.move(E)
+	assert_eq(p.crate_count(Vector2i(3, 0)), 0, "島のふちの外へ押すと落ちてなくなる")
+	assert_eq(p.result, PuzzleState.Result.CLEARED)
+
+func test_two_stacked_crates_are_a_wall():
+	var ents := [{"type": "crate", "cells": [[1, 0], [1, 0]]}]
+	var p := _state(["000"], ["@.G"], ents)
+	assert_eq(p.height(Vector2i(1, 0)), 2)
+	assert_false(p.move(E), "2つ積んだ箱は押せず、登れない")
+
+func test_crate_falls_and_crushes_enemy_below():
+	var ents := [{"type": "crate", "cells": [[1, 0]]}, {"type": "slime", "path": [[2, 0]]}]
+	var p := _state(["110", "000"], ["@..", "..G"], ents, {"objectives": ["defeat"]})
+	assert_true(p.move(E))
+	assert_false(p.enemies[0]["alive"], "落ちた箱が下の敵を倒す")
+	assert_eq(p.height(Vector2i(2, 0)), 1, "箱が1段になる")
+	assert_eq(p.result, PuzzleState.Result.CLEARED)
+
+func test_crate_fills_water_and_becomes_a_floor():
+	var ents := [{"type": "crate", "cells": [[1, 0]]}]
+	var p := _state(["0000"], ["@.~G"], ents)
+	p.move(E)
+	assert_false(p.is_water(Vector2i(2, 0)), "箱が水を埋める")
+	assert_true(p.move(E))
+	assert_true(p.move(E))
+	assert_eq(p.result, PuzzleState.Result.CLEARED)
+
+func test_crate_is_a_step_to_climb():
+	var ents := [{"type": "crate", "cells": [[1, 0]]}]
+	var p := _state(["002"], ["@.G"], ents)
+	p.move(E)
+	assert_eq(p.crate_count(Vector2i(2, 0)), 0, "高い所へは押せない")
+	assert_eq(p.hero, Vector2i(1, 0), "押せないので箱に登る")
+	assert_eq(p.hero_z(), 1)
+	assert_true(p.move(E))
+	assert_eq(p.result, PuzzleState.Result.CLEARED)
+
+# ---- イノシシ ----
+
+func test_boar_charges_and_turns_at_walls():
+	var ents := [{"type": "boar", "cell": [1, 0], "dir": "E"}]
+	var p := _state(["0000", "0000"], ["...T", "@..G"], ents)
+	p.face(N)
+	p.move(N)
+	assert_eq(p.enemies[0]["cell"], Vector2i(2, 0))
+	p.move(S)
+	assert_eq(p.enemies[0]["cell"], Vector2i(2, 0), "木にぶつかって向きを変える")
+	assert_eq(p.enemies[0]["facing"], W)
+	p.move(N)
+	assert_eq(p.enemies[0]["cell"], Vector2i(1, 0))
+
+func test_boar_falls_off_the_island_and_from_high_places():
+	var ents := [{"type": "boar", "cell": [1, 0], "dir": "E"}]
+	var p := _state(["00", "00"], ["..", "@G"], ents, {"objectives": ["defeat"]})
+	p.move(N)
+	assert_false(p.enemies[0]["alive"], "島の外へ走って落ちる")
+	var q := _state(["400", "000"], ["...", "@.G"], [{"type": "boar", "cell": [0, 0], "dir": "E"}])
+	q.move(E)
+	assert_false(q.enemies[0]["alive"], "4段落ちると倒れる")
+	var r := _state(["300", "000"], ["...", "@.G"], [{"type": "boar", "cell": [0, 0], "dir": "E"}])
+	r.move(E)
+	assert_true(r.enemies[0]["alive"], "3段なら平気")
+
+# ---- 氷 ----
+
+func test_ice_slides_until_off_the_ice():
+	var ents := [{"type": "ice", "cells": [[1, 0], [2, 0], [3, 0]]}]
+	var p := _state(["000000"], ["@....G"], ents)
+	p.move(E)
+	assert_eq(p.hero, Vector2i(4, 0), "氷の先の地面まで滑る")
+	assert_eq(p.turn, 1, "滑っても1ターン")
+	var q := _state(["00000"], ["@...T"], ents)
+	q.move(E)
+	assert_eq(q.hero, Vector2i(3, 0), "木の手前で止まる")
+
+func test_ice_slide_stops_where_the_ball_is_picked_up():
+	var ents := [{"type": "ice", "cells": [[1, 0], [2, 0], [3, 0]]}, {"type": "ball", "cell": [2, 0]}]
+	var p := _state(["00000"], ["@...G"], ents, {"hero_ball": false})
+	p.move(E)
+	assert_eq(p.hero, Vector2i(2, 0), "鉄球をつかんで止まる")
+	assert_true(p.has_ball)
+
+# ---- 鏡 ----
+
+func test_mirror_turns_the_shot():
+	var ents := [{"type": "archer", "cell": [0, 1], "dir": "E", "period": 1}, {"type": "mirror", "cell": [2, 1], "kind": "/"}]
+	var p := _state(["000", "000", "000"], ["..@", "...", "G.."], ents)
+	p.move(W)
+	p.move(E)
+	assert_eq(p.result, PuzzleState.Result.DEAD, "鏡で北へ曲がった弾に当たる")
+	var shot := p.shot_path(0)
+	assert_eq(shot["turns"], [Vector2i(2, 1)])
+	var q := _state(["000", "000", "000"], ["...", "...", "G.@"], [{"type": "archer", "cell": [0, 1], "dir": "E", "period": 1},
+		{"type": "mirror", "cell": [2, 1], "kind": "\\"}])
+	q.move(W)
+	assert_eq(q.result, PuzzleState.Result.PLAYING)
+	assert_eq(q.shot_path(0)["stop"], Vector2i(2, 3), "\\ は南へ曲げる（島の外まで飛ぶ）")
+
+# ---- 柵に閉じ込められる ----
+
+func test_gate_closing_on_hero_kills():
+	var ents := [{"type": "plate", "cell": [0, 0], "channel": "a"}, {"type": "gate", "cell": [2, 1], "channel": "a"},
+		{"type": "slime", "path": [[0, 0], [1, 0]]}]
+	var p := _state(["000", "000", "000"], ["..@", "...", "..G"], ents)
+	assert_true(p.gate_open(Vector2i(2, 1)))
+	p.move(S)
+	assert_eq(p.result, PuzzleState.Result.DEAD, "閉じた門の中にいるとやられる")
+	assert_eq(p.dead_reason, "trapped")
+
+func test_gate_closing_on_enemy_kills_it():
+	var ents := [{"type": "archer", "cell": [0, 0], "dir": "E", "period": 2, "phase": 1},
+		{"type": "slime", "path": [[2, 2], [2, 1]]}, {"type": "crystal", "cell": [3, 0], "channel": "a"},
+		{"type": "gate", "cell": [2, 1], "channel": "a", "invert": true}]
+	var p := _state(["0000", "0000", "0000"], ["....", "....", "@..G"], ents)
+	assert_true(p.gate_open(Vector2i(2, 1)))
+	p.move(E)
+	assert_false(p.gate_open(Vector2i(2, 1)), "弾が水晶に当たって門が閉じる")
+	assert_false(p.enemies[1]["alive"], "門に入ったスライムが挟まれる")

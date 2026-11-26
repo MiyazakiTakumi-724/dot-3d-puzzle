@@ -1,11 +1,14 @@
 class_name PuzzleHud
 extends CanvasLayer
 ## 遊んでいる間の画面の文字：ステージの名前・目標・ターン数・持ち物・操作、クリアとやられたときの窓。
+## 画面の中央の窓（2026-11-27）：ポイント（Z でいつでも。新しいギミックが出たステージでは初めに出す）と、
+## ヒント（同じステージで2回続けて失敗したときだけ、ヒントのボタンが出る）。
 
 signal next_pressed
 signal retry_pressed
 signal undo_pressed
 signal menu_pressed
+signal hint_pressed
 
 const PANEL_BG := Color(0.07, 0.08, 0.13, 0.92)
 const PANEL_EDGE := Color(0.55, 0.6, 0.75)
@@ -17,8 +20,15 @@ var _goal: Label
 var _turns: Label
 var _best: Label
 var _items: Label
-var _hint: Label
-var _hint_box: PanelContainer
+var _info_box: PanelContainer
+var _info_title: Label
+var _info_text: Label
+var _info_foot: Label
+var _info_kind := ""  # "points" か "hint"
+var _points := ""
+var _hint_text := ""
+var _hint_ready := false
+var _hint_button: Button
 var _help: Label
 var _panel: PanelContainer
 var _panel_title: Label
@@ -46,26 +56,19 @@ func _ready() -> void:
 	_best.size = Vector2(100, 12)
 	_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_best.modulate = DIM
-	_hint_box = PanelContainer.new()
-	var hb := StyleBoxFlat.new()
-	hb.bg_color = Color(0.05, 0.06, 0.1, 0.8)
-	hb.border_color = Color(0.9, 0.8, 0.45, 0.8)
-	hb.set_border_width_all(1)
-	hb.set_content_margin_all(3)
-	_hint_box.add_theme_stylebox_override("panel", hb)
-	_hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_hint_box)
-	_hint = UiText.label()
-	_hint.custom_minimum_size = Vector2(296, 0)
-	_hint.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint.modulate = Color(1, 0.95, 0.8)
-	_hint_box.add_child(_hint)
-	_help = _label(root, Vector2(4, 154))
-	_help.size = Vector2(312, 24)
+	_hint_button = Button.new()
+	_hint_button.text = "ヒント（H）"
+	UiText.style_button(_hint_button)
+	_hint_button.focus_mode = Control.FOCUS_NONE
+	_hint_button.position = Vector2(6, 33)
+	_hint_button.visible = false
+	_hint_button.pressed.connect(func(): Sfx.play("ui_click"); hint_pressed.emit())
+	root.add_child(_hint_button)
+	_help = _label(root, Vector2(4, 141))
+	_help.size = Vector2(312, 38)
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_help.modulate = DIM
-	_help.text = "WASD 歩く  Shift+WASD 向きだけ  Space/クリック 鉄球\nQ/E 回す  C 全体  Tab 敵の動き  Z 戻す  R やり直し  H ヒント"
+	_build_info(root)
 	_build_panel(root)
 
 func _label(parent: Control, pos: Vector2, large := false) -> Label:
@@ -74,6 +77,35 @@ func _label(parent: Control, pos: Vector2, large := false) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
+
+## 画面の中央の窓（ポイント・ヒント）。
+func _build_info(root: Control) -> void:
+	_info_box = PanelContainer.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.06, 0.07, 0.12, 0.93)
+	box.border_color = Color(0.95, 0.82, 0.45)
+	box.set_border_width_all(1)
+	box.set_content_margin_all(7)
+	_info_box.add_theme_stylebox_override("panel", box)
+	_info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	_info_box.add_child(v)
+	_info_title = UiText.label(true)
+	_info_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info_title.modulate = GOLD
+	v.add_child(_info_title)
+	_info_text = UiText.label()
+	_info_text.custom_minimum_size = Vector2(230, 0)
+	_info_text.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_info_text.modulate = Color(1, 0.97, 0.9)
+	v.add_child(_info_text)
+	_info_foot = UiText.label()
+	_info_foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info_foot.modulate = DIM
+	v.add_child(_info_foot)
+	_info_box.visible = false
+	root.add_child(_info_box)
 
 func _build_panel(root: Control) -> void:
 	_panel = PanelContainer.new()
@@ -103,21 +135,62 @@ func _build_panel(root: Control) -> void:
 	_panel.visible = false
 	root.add_child(_panel)
 
-func show_stage(number: int, s: StageData) -> void:
+## ステージのはじめ。show_points なら、ポイントの窓を出す（新しいものが出るステージ）。
+func show_stage(number: int, s: StageData, show_points: bool) -> void:
 	_title.text = "ステージ %d　%s" % [number, s.name]
-	_hint.text = "ヒント：" + s.hint
-	show_hint(true)
+	_points = s.points
+	_hint_text = s.hint
+	set_hint_ready(false)
+	_help.text = help_text(s)
 	hide_panel()
+	hide_info()
+	if show_points and _points != "":
+		show_info("points")
 
-## ヒントの窓（ステージのはじめに出し、歩くと消える。H でまた出す）。
-func show_hint(on: bool) -> void:
-	_hint_box.visible = on and _hint.text != ""
-	_hint_box.reset_size()
-	_hint_box.size = _hint_box.get_combined_minimum_size()
-	_hint_box.position = Vector2((320 - _hint_box.size.x) * 0.5, 152 - _hint_box.size.y)
+## 操作の説明（3行）。そのステージで使う操作だけ足す。
+static func help_text(s: StageData) -> String:
+	var kinds := s.kinds()
+	var line1 := "WASD 歩く  Shift 向きだけ  Space 鉄球"
+	if kinds.has("platform"):
+		line1 += "  C 降りる"
+	if kinds.has("ladder"):
+		line1 += "  F はしご"
+	return line1 + "\nクリック 鉄球・歩く  ダブルクリック 敵の動き  Tab 全員\n右ドラッグ 回す  X 1手戻す  R やり直し  Z ポイント"
 
-func hint_visible() -> bool:
-	return _hint_box.visible
+## ヒントを出せるようにする（2回続けて失敗したとき）。ヒントのないステージでは出さない。
+func set_hint_ready(on: bool) -> void:
+	_hint_ready = on and _hint_text != ""
+	_hint_button.visible = _hint_ready
+
+func hint_ready() -> bool:
+	return _hint_ready
+
+## 中央の窓：kind は "points"（ポイント）か "hint"（ヒント）。同じものをもう一度出すと閉じる。
+func toggle_info(kind: String) -> void:
+	if _info_box.visible and _info_kind == kind:
+		hide_info()
+	else:
+		show_info(kind)
+
+func show_info(kind: String) -> void:
+	var text := _points if kind == "points" else _hint_text
+	if text == "" or (kind == "hint" and not _hint_ready):
+		return
+	_info_kind = kind
+	_info_title.text = "ポイント" if kind == "points" else "ヒント"
+	_info_text.text = text
+	_info_foot.text = "Z で閉じる" if kind == "points" else "H で閉じる"
+	_info_box.visible = true
+	_info_box.reset_size()
+	_info_box.size = _info_box.get_combined_minimum_size()
+	_info_box.position = ((Vector2(320, 180) - _info_box.size) * 0.5).round()
+	Sfx.play("ui_open")
+
+func hide_info() -> void:
+	_info_box.visible = false
+
+func info_visible() -> bool:
+	return _info_box.visible
 
 func update_state(st: PuzzleState) -> void:
 	var goals := PackedStringArray()
@@ -164,10 +237,17 @@ func show_fail(reason: String) -> void:
 		"shot":
 			_panel_title.text = "やられた…"
 			_panel_text.text = "射手の弾に当たった"
+		"trapped":
+			_panel_title.text = "やられた…"
+			_panel_text.text = "閉じた門に挟まれた"
 		_:
 			_panel_title.text = "ターン切れ"
 			_panel_text.text = "目標のターン数を使い切った"
-	_set_buttons([["1手戻す（Z）", undo_pressed], ["やり直す（R）", retry_pressed], ["選ぶ画面（Esc）", menu_pressed]])
+	var buttons := [["1手戻す（X）", undo_pressed], ["やり直す（R）", retry_pressed]]
+	if _hint_ready:
+		buttons.append(["ヒント（H）", hint_pressed])
+	buttons.append(["選ぶ画面（Esc）", menu_pressed])
+	_set_buttons(buttons)
 	_open_panel()
 
 func hide_panel() -> void:

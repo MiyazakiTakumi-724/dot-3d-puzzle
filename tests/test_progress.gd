@@ -29,3 +29,21 @@ func test_save_and_load():
 	q.load_file("user://test_progress.json")
 	assert_eq(q.best, {"02": 7})
 	DirAccess.remove_absolute("user://test_progress.json")
+
+func test_seen_things_and_settings_are_saved():
+	var p := Progress.new()
+	assert_eq(p.new_kinds(["flag", "slime"]), ["flag", "slime"])
+	assert_true(p.mark_seen(["flag", "slime"]))
+	assert_false(p.mark_seen(["slime"]), "もう見た")
+	assert_eq(p.new_kinds(["slime", "boar"]), ["boar"])
+	assert_true(p.has_seen("ironball"), "鉄球ははじめから図鑑にある")
+	p.sfx = 1
+	p.fullscreen = true
+	p.save_file("user://test_progress2.json")
+	var q := Progress.new()
+	q.load_file("user://test_progress2.json")
+	assert_true(q.has_seen("flag") and q.has_seen("slime"))
+	assert_false(q.has_seen("boar"))
+	assert_eq(q.sfx, 1)
+	assert_true(q.fullscreen)
+	DirAccess.remove_absolute("user://test_progress2.json")

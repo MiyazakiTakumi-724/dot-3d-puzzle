@@ -9,18 +9,21 @@ const DIR_NAMES := ["N", "E", "S", "W"]
 
 var id := ""
 var name := ""
-var hint := ""
+var points := ""  # ポイント：そのステージで覚えること（Z でいつでも出す。新しいギミックが出たときは初めに出す）
+var hint := ""  # ヒント：解くのに大事なこと（同じステージで2回続けて失敗したときだけ出せる。やさしいステージは空）
 var size := Vector2i(6, 6)
 var heights: Array = []  # [y][x] の int。島の外は -1
 var objects := {}  # Vector2i -> 記号（"T" "R" "~" "F" "G"）
 var start := Vector2i.ZERO
 var start_dir := 2  # 初めの向き（0 北 1 東 2 南 3 西）
+var start_layer := 0  # 初めの床（0 地面、1 浮き足場）
 var hero_ball := true  # 初めから鉄球を持っているか
 var objectives: Array = ["goal"]  # "goal" 旗まで / "defeat" 敵を全員倒す
 var par := 0  # 目標ターン数
 var best := 0  # 最短の手数（tools/solve.gd が書く。目安）
 var theme := "grass"
 var entities: Array = []  # Dictionary の配列（マスは Vector2i に直してある）
+var solution: Array = []  # 最短の手順（"N"・"drop:E"・"drop:down"・"ladder:S"・"descend"。tools/solve.gd が書く。テストがなぞる）
 
 static func load_file(path: String) -> StageData:
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -38,7 +41,10 @@ static func load_file(path: String) -> StageData:
 static func from_dict(d: Dictionary) -> StageData:
 	var s := StageData.new()
 	s.name = d.get("name", "")
+	s.points = d.get("points", "")
 	s.hint = d.get("hint", "")
+	s.start_layer = int(d.get("start_layer", 0))
+	s.solution = d.get("solution", [])
 	s.objectives = d.get("objectives", ["goal"])
 	s.par = int(d.get("par", 0))
 	s.best = int(d.get("best", 0))
@@ -80,8 +86,13 @@ func to_dict() -> Dictionary:
 	var ents: Array = []
 	for e in entities:
 		ents.append(_write_entity(e))
-	return {"name": name, "hint": hint, "objectives": objectives, "par": par, "best": best, "theme": theme,
+	var d := {"name": name, "points": points, "hint": hint, "objectives": objectives, "par": par, "best": best, "theme": theme,
 		"hero_ball": hero_ball, "start_dir": DIR_NAMES[start_dir], "heights": rows, "objects": objs, "entities": ents}
+	if start_layer != 0:
+		d["start_layer"] = start_layer
+	if not solution.is_empty():
+		d["solution"] = solution
+	return d
 
 static func _cell(v) -> Vector2i:
 	return Vector2i(int(v[0]), int(v[1]))
@@ -126,6 +137,24 @@ func in_bounds(c: Vector2i) -> bool:
 ## 地図の高さ（島の外は -1）。動く床は PuzzleState が変える。
 func base_height(c: Vector2i) -> int:
 	return heights[c.y][c.x] if in_bounds(c) else -1
+
+## このステージに出てくるもの（図鑑の id。ギミック・敵・道具・地形）。初めて出たものはポイントを出す。
+func kinds() -> Array:
+	var out: Array = []
+	if objectives.has("goal"):
+		out.append("flag")
+	for c in objects:
+		if objects[c] == "~" and not out.has("water"):
+			out.append("water")
+	for e in entities:
+		var k: String = e["type"]
+		if k == "item":
+			k = e.get("kind", "ladder")
+		if k == "ball":
+			continue
+		if not out.has(k):
+			out.append(k)
+	return out
 
 func goal_cells() -> Array:
 	var out: Array = []
