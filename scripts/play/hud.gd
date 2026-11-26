@@ -61,11 +61,11 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.modulate = Color(1, 0.95, 0.8)
 	_hint_box.add_child(_hint)
-	_help = _label(root, Vector2(4, 166))
-	_help.size = Vector2(312, 12)
+	_help = _label(root, Vector2(4, 154))
+	_help.size = Vector2(312, 24)
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_help.modulate = DIM
-	_help.text = "WASD 歩く  Space 鉄球  Q/E 回す  C 全体  Z 戻す  R やり直し"
+	_help.text = "WASD 歩く  Shift+WASD 向きだけ  Space/クリック 鉄球\nQ/E 回す  C 全体  Tab 敵の動き  Z 戻す  R やり直し  H ヒント"
 	_build_panel(root)
 
 func _label(parent: Control, pos: Vector2, large := false) -> Label:
@@ -114,7 +114,7 @@ func show_hint(on: bool) -> void:
 	_hint_box.visible = on and _hint.text != ""
 	_hint_box.reset_size()
 	_hint_box.size = _hint_box.get_combined_minimum_size()
-	_hint_box.position = Vector2((320 - _hint_box.size.x) * 0.5, 162 - _hint_box.size.y)
+	_hint_box.position = Vector2((320 - _hint_box.size.x) * 0.5, 152 - _hint_box.size.y)
 
 func hint_visible() -> bool:
 	return _hint_box.visible
