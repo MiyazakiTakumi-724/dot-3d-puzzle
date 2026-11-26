@@ -88,6 +88,9 @@ static func _cell(v) -> Vector2i:
 
 static func _read_entity(e: Dictionary) -> Dictionary:
 	var out := e.duplicate(true)
+	for key in out:
+		if typeof(out[key]) == TYPE_FLOAT:
+			out[key] = int(out[key])  # JSON の数は小数で読まれる
 	for key in ["cell"]:
 		if out.has(key):
 			out[key] = _cell(out[key])
