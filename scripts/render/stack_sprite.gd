@@ -1,0 +1,205 @@
+class_name StackSprite
+extends Node2D
+## 輪切り画像を1枚ずつ上にずらして重ね、カメラの向きに合わせて回して描く。
+
+const LEVEL_PX := 8  # 1段 = 輪切り8枚 = 画面で8px
+
+var camera: StackCamera
+var world_pos: Vector2 = Vector2.ZERO
+var base_height: int = 0
+var lift_px: float = 0.0  ## 段とは別に浮かせる量（落下中の鉄球など）
+var draw_bias: int = 0  ## 同じ奥行きのとき、大きい方を後に描く
+var turn := 0.0  ## 模型の向き（ワールドでの回転、ラジアン）。模型の前（+y）を向けたい方へ回すのに使う
+## true なら立っているマスの中心で奥行きを決める（動くもの用）。
+## マスの奥側に立っても、足元の床より後に描かれるようにするため。
+var sort_by_cell := false
+## sort_by_cell のとき、これがあれば足元の円（半径 sort_radius）がかかるマスのうち、
+## 同じ高さのマスの一番手前で奥行きを決める（sort_depth）。マスの手前のふちに立っても、
+## 手前のマスの地面が上にかぶらないようにするため。
+var sort_map: HeightMap
+var sort_radius := 5.0
+var _layers: Array[ImageTexture] = []
+## 輪切り1枚（ボクセル1つ）の大きさ（ゲームの座標のpx）。細かく描く物（主人公）は 1 / StackCamera.PIXEL_SCALE にして、
+## ボクセル1つを本当の画面の1pxで描く。
+var voxel_scale := 1.0
+## a が0より大きければ、形のまわりにこの色のふち（本当の画面の1px）を描く
+var outline_color := Color(0, 0, 0, 0)
+## 輪切りの間の高さ（ゲームの座標のpx）。負なら voxel_scale と同じ（ボクセルが立方体）。
+## 地形は横を細かく（voxel_scale 0.5）、輪切りの間はゲームの座標の1pxにして、描く枚数を増やさない
+var layer_px := -1.0
+## true の間は描かない。visible は画面外かどうかで毎フレーム書き換えるので、隠したいときはこちらを使う。
+var force_hidden := false
+## true なら毎フレーム描き直す（向きが変わるプレイヤーや敵など）。
+## false のものは、カメラの角度が変わったときだけ描き直す（地形など。動かすだけなら描き直さなくてよい）。
+var always_redraw := false
+var _drawn_angle := NAN
+## 0より大きければ、足元（lift_px の分だけ下の地面）に、この半径の影を描く
+var shadow_radius := 0.0
+## 地面の柱の上の面のふちに引く明るい線（隣が低い辺。1＝北、2＝東、4＝南、8＝西）と、上の面の輪切りの番号・色
+var rim_sides := 0
+var rim_layer := 0
+var rim_color := Color.WHITE
+## 地面の柱の上の面に落ちる影（2026-11-26）。shade_layer に、material（ShadowMap.material）で影を描く
+var shade_on := false
+var shade_cell := Vector2i.ZERO
+var shade_height := 0
+var shade_layer := 0
+## 上の面に立てる草の葉（2026-11-26 の4回目の直し。Terrain.add_tufts が作る線の形）。
+## 頂点はマスの中心からのワールドのずれ、UV は画面でのずれ。shadow.gdshader がカメラの角度で回して立て、先を風でゆらす
+var tuft_mesh: ArrayMesh
+
+## 画面（320×180）から、これだけ外にはみ出したものは描かない。広いエリアで描画を軽くするため。
+## 輪切りを回すと、マスより少し大きく見えるので、その分の余裕。
+const VISIBLE_MARGIN := 24.0
+
+## 奥行き1pxあたりの z_index。この中で draw_bias（0〜7）で順番を決める。
+## 地面 0、目印 1、敵・墓石 2、プレイヤー 2、鉄球・弾 3、木や岩 5（Terrain.DECO_BIAS）。
+const Z_PER_PX := 8
+
+## 足元の円がかかるマスのうち、高さが h と同じで壁でないマス（と自分のマス）の、一番手前の中心の奥行き。
+## 高いマスや壁は、手前にあればキャラを隠すのが正しいので数えない。低いマスは上の面がキャラにかからないので
+## 数えなくてよく、数えると崖の上の鉄球が下に立つプレイヤーより後に描かれてしまう。
+static func sort_depth(cam: StackCamera, map: HeightMap, pos: Vector2, h: int, radius: float) -> float:
+	var own := HeightMap.world_to_cell(pos)
+	var best := cam.depth_key(HeightMap.cell_center(own))
+	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		var c := HeightMap.world_to_cell(pos + corner * radius)
+		if c == own or not map.in_bounds(c) or map.is_wall(c) or map.get_height(c) != h:
+			continue
+		best = maxf(best, cam.depth_key(HeightMap.cell_center(c)))
+	return best
+
+## 奥行きを決めるのに使う地図。動くもの（プレイヤー・敵・鉄球）は自分の地図を返すよう上書きする。
+func _sort_map() -> HeightMap:
+	return sort_map
+
+func set_model(m: VoxelModel) -> void:
+	_layers = m.textures()
+	queue_redraw()
+
+func _process(_delta: float) -> void:
+	refresh()
+
+## 画面上の位置と描く順番を今の状態に合わせる。
+func refresh() -> void:
+	if camera == null:
+		return
+	position = camera.world_to_screen(world_pos, base_height * LEVEL_PX + lift_px)
+	var was_visible := visible
+	visible = not force_hidden and _on_screen()
+	if not visible:
+		return
+	var depth := camera.depth_key(world_pos)
+	if sort_by_cell:
+		var m := _sort_map()
+		if m != null:
+			depth = sort_depth(camera, m, world_pos, base_height, sort_radius)
+		else:
+			depth = camera.depth_key(HeightMap.cell_center(HeightMap.world_to_cell(world_pos)))
+	z_index = clampi(int(depth) * Z_PER_PX + draw_bias, -4000, 4000)
+	if needs_redraw() or not was_visible:
+		queue_redraw()
+
+## 一番下の輪切り（position）から一番上（輪切りの枚数だけ上）までのどこかが、画面に入っているか。
+func _on_screen() -> bool:
+	var m := VISIBLE_MARGIN
+	return position.x > -m and position.x < 320.0 + m \
+		and position.y + m > 0.0 and position.y - _layers.size() * layer_step() - m < 180.0
+
+## 足元の影。横長の楕円（ドット絵らしく、少ない色の半透明の黒）。
+## 2026-11-26：日の向き（ShadowMap.SUN）の逆へのびる、青みのある長い影も重ねる（地面の木や崖の影と同じ向き）。
+func _draw_shadow() -> void:
+	if shadow_radius <= 0.0:
+		return
+	var dir := (-ShadowMap.SUN).normalized().rotated(-camera.angle)
+	var cast := ShadowMap.SHADE_COLOR
+	draw_set_transform(Vector2(0, lift_px) + dir * shadow_radius * 0.8, dir.angle(), Vector2(1.6, 0.7))
+	draw_circle(Vector2.ZERO, shadow_radius, Color(cast.r, cast.g, cast.b, 0.3), true, -1.0, false)
+	draw_set_transform(Vector2(0, lift_px), 0.0, Vector2(1.0, 0.6))
+	draw_circle(Vector2.ZERO, shadow_radius, Color(0, 0, 0, 0.3), true, -1.0, false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func needs_redraw() -> bool:
+	return always_redraw or camera == null or camera.angle != _drawn_angle
+
+func _draw() -> void:
+	if camera == null:
+		return
+	_drawn_angle = camera.angle
+	_draw_shadow()
+	if shade_on:
+		# 地面の柱：上の面までの輪切り → 上の面の模様と影 → ふちの線 → 上の面の上に立つもの（花）→ 草の葉
+		_draw_layers(turn - camera.angle, 0, mini(shade_layer + 1, _layers.size()))
+		_draw_shade()
+		_draw_rim()
+		_draw_layers(turn - camera.angle, shade_layer + 1, _layers.size())
+		_draw_tufts()
+	else:
+		_draw_stack(turn - camera.angle)
+		_draw_rim()
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## from 枚目から to 枚目の手前までの輪切りを描く（ふちなし、詰めない）。
+func _draw_layers(rot: float, from: int, to: int) -> void:
+	var s := Vector2.ONE * voxel_scale
+	for i in range(from, to):
+		var t := _layers[i]
+		draw_set_transform(_layer_pos(i, 0, 1.0), rot, s)
+		draw_texture(t, -t.get_size() * 0.5)
+
+## 草の葉を線で描く（本当の画面の1pxの線）。根もとはワールドに付いて回り、葉は画面の上へ立つ（shadow.gdshader の頂点）。
+func _draw_tufts() -> void:
+	if tuft_mesh == null:
+		return
+	if material is ShaderMaterial:
+		(material as ShaderMaterial).set_shader_parameter("cam_angle", camera.angle)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_mesh(tuft_mesh, null)
+
+## 輪切りを下から重ねて描く。rot は画面の上での回転、skip は描かない下の輪切りの数（その分だけ下げて描く）。
+## stretch は輪切りの間の詰め方（1でそのまま。小さいと縦に縮む）、offset は全体をずらす量（歩くときの上下のゆれなど）。
+## outline_color があれば、先に全部の輪切りを上下左右へ本当の画面の1pxずらして描き、ふちにする。
+func _draw_stack(rot: float, skip := 0, stretch := 1.0, offset := Vector2.ZERO) -> void:
+	var s := Vector2.ONE * voxel_scale
+	if outline_color.a > 0.0:
+		var d := 1.0 / StackCamera.PIXEL_SCALE
+		for i in range(skip, _layers.size()):
+			var t := _layers[i]
+			for off in [Vector2(-d, 0), Vector2(d, 0), Vector2(0, -d), Vector2(0, d)]:
+				draw_set_transform(_layer_pos(i, skip, stretch) + offset + off, rot, s)
+				draw_texture(t, -t.get_size() * 0.5, outline_color)
+	for i in range(skip, _layers.size()):
+		var t := _layers[i]
+		draw_set_transform(_layer_pos(i, skip, stretch) + offset, rot, s)
+		draw_texture(t, -t.get_size() * 0.5)
+
+## 輪切り1枚ぶんの高さ（ゲームの座標のpx）。
+func layer_step() -> float:
+	return layer_px if layer_px > 0.0 else voxel_scale
+
+## i 枚目の輪切りを描く位置（本当の画面のpxにそろえる。詰めたときに半端な位置でにじまないように）。
+func _layer_pos(i: int, skip: int, stretch: float) -> Vector2:
+	var y := (skip - i) * layer_step() * stretch
+	return Vector2(0, roundf(y * StackCamera.PIXEL_SCALE) / StackCamera.PIXEL_SCALE)
+
+## 上の面に落ちる影（地面の柱だけ）。色にマスと高さを入れて、材質のシェーダーが影を決める。
+func _draw_shade() -> void:
+	if not shade_on:
+		return
+	draw_set_transform(Vector2(0, -shade_layer), -camera.angle, Vector2.ONE)
+	draw_texture_rect(ShadowMap.white(), Rect2(-8, -8, 16, 16), false, ShadowMap.cell_code(shade_cell, shade_height))
+
+## 上の面のふちの明るい線（地面の柱だけ）。
+func _draw_rim() -> void:
+	if rim_sides == 0:
+		return
+	draw_set_transform(Vector2(0, -rim_layer), -camera.angle, Vector2.ONE)
+	var w := 1.0 / StackCamera.PIXEL_SCALE  # 本当の画面の1px
+	if rim_sides & 1:
+		draw_rect(Rect2(-8, -8, 16, w), rim_color)
+	if rim_sides & 2:
+		draw_rect(Rect2(8 - w, -8, w, 16), rim_color)
+	if rim_sides & 4:
+		draw_rect(Rect2(-8, 8 - w, 16, w), rim_color)
+	if rim_sides & 8:
+		draw_rect(Rect2(-8, -8, w, 16), rim_color)

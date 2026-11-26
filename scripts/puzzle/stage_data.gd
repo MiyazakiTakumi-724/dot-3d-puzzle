@@ -1,0 +1,132 @@
+class_name StageData
+extends RefCounted
+## 1つのステージのデータ（stages/*.json）。描画に依存しない。後でステージを作るモードがそのまま読み書きできる形にしておく。
+##
+## heights：数字＝高さ（0〜9）、. ＝島の外。objects：. なし、T 木、R 岩、~ 水、F 花、G 旗、@ 主人公の初めの場所。
+## entities：敵とギミックの一覧（docs/design.md 6章）。マスは [x, y]。
+
+const DIR_NAMES := ["N", "E", "S", "W"]
+
+var id := ""
+var name := ""
+var hint := ""
+var size := Vector2i(6, 6)
+var heights: Array = []  # [y][x] の int。島の外は -1
+var objects := {}  # Vector2i -> 記号（"T" "R" "~" "F" "G"）
+var start := Vector2i.ZERO
+var start_dir := 2  # 初めの向き（0 北 1 東 2 南 3 西）
+var hero_ball := true  # 初めから鉄球を持っているか
+var objectives: Array = ["goal"]  # "goal" 旗まで / "defeat" 敵を全員倒す
+var par := 0  # 目標ターン数
+var best := 0  # 最短の手数（tools/solve.gd が書く。目安）
+var theme := "grass"
+var entities: Array = []  # Dictionary の配列（マスは Vector2i に直してある）
+
+static func load_file(path: String) -> StageData:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		push_error("ステージが読めない：%s" % path)
+		return null
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) != TYPE_DICTIONARY:
+		push_error("ステージの JSON がこわれている：%s" % path)
+		return null
+	var s := from_dict(d)
+	s.id = path.get_file().get_basename()
+	return s
+
+static func from_dict(d: Dictionary) -> StageData:
+	var s := StageData.new()
+	s.name = d.get("name", "")
+	s.hint = d.get("hint", "")
+	s.objectives = d.get("objectives", ["goal"])
+	s.par = int(d.get("par", 0))
+	s.best = int(d.get("best", 0))
+	s.theme = d.get("theme", "grass")
+	s.hero_ball = d.get("hero_ball", true)
+	s.start_dir = DIR_NAMES.find(d.get("start_dir", "S"))
+	var rows: Array = d.get("heights", [])
+	var objs: Array = d.get("objects", [])
+	s.size = Vector2i(rows[0].length() if rows.size() > 0 else 0, rows.size())
+	for y in rows.size():
+		var row: Array = []
+		for x in s.size.x:
+			var ch: String = rows[y][x] if x < rows[y].length() else "."
+			row.append(int(ch) if ch.is_valid_int() else -1)
+			var oc: String = objs[y][x] if y < objs.size() and x < objs[y].length() else "."
+			if oc == "@":
+				s.start = Vector2i(x, y)
+			elif oc != ".":
+				s.objects[Vector2i(x, y)] = oc
+		s.heights.append(row)
+	for e in d.get("entities", []):
+		s.entities.append(_read_entity(e))
+	return s
+
+## JSON の形に戻す（ステージを作るモード用。from_dict と往復できる）。
+func to_dict() -> Dictionary:
+	var rows: Array = []
+	var objs: Array = []
+	for y in size.y:
+		var r := ""
+		var o := ""
+		for x in size.x:
+			var h: int = heights[y][x]
+			r += "." if h < 0 else str(h)
+			var c := Vector2i(x, y)
+			o += "@" if c == start else objects.get(c, ".")
+		rows.append(r)
+		objs.append(o)
+	var ents: Array = []
+	for e in entities:
+		ents.append(_write_entity(e))
+	return {"name": name, "hint": hint, "objectives": objectives, "par": par, "best": best, "theme": theme,
+		"hero_ball": hero_ball, "start_dir": DIR_NAMES[start_dir], "heights": rows, "objects": objs, "entities": ents}
+
+static func _cell(v) -> Vector2i:
+	return Vector2i(int(v[0]), int(v[1]))
+
+static func _read_entity(e: Dictionary) -> Dictionary:
+	var out := e.duplicate(true)
+	for key in ["cell"]:
+		if out.has(key):
+			out[key] = _cell(out[key])
+	for key in ["cells", "path"]:
+		if out.has(key):
+			var list: Array = []
+			for v in out[key]:
+				list.append(_cell(v))
+			out[key] = list
+	for key in ["dir", "view"]:
+		if out.has(key) and typeof(out[key]) == TYPE_STRING:
+			out[key] = DIR_NAMES.find(out[key])
+	return out
+
+static func _write_entity(e: Dictionary) -> Dictionary:
+	var out := e.duplicate(true)
+	if out.has("cell"):
+		out["cell"] = [out["cell"].x, out["cell"].y]
+	for key in ["cells", "path"]:
+		if out.has(key):
+			var list: Array = []
+			for v: Vector2i in out[key]:
+				list.append([v.x, v.y])
+			out[key] = list
+	for key in ["dir", "view"]:
+		if out.has(key) and typeof(out[key]) == TYPE_INT:
+			out[key] = DIR_NAMES[out[key]]
+	return out
+
+func in_bounds(c: Vector2i) -> bool:
+	return c.x >= 0 and c.y >= 0 and c.x < size.x and c.y < size.y
+
+## 地図の高さ（島の外は -1）。動く床は PuzzleState が変える。
+func base_height(c: Vector2i) -> int:
+	return heights[c.y][c.x] if in_bounds(c) else -1
+
+func goal_cells() -> Array:
+	var out: Array = []
+	for c in objects:
+		if objects[c] == "G":
+			out.append(c)
+	return out
