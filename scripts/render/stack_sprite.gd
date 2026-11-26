@@ -101,8 +101,15 @@ func refresh() -> void:
 		queue_redraw()
 
 ## 一番下の輪切り（position）から一番上（輪切りの枚数だけ上）までのどこかが、画面に入っているか。
+## 描く範囲を広げる倍率（パズルの「全体を見る」で親を縮めたとき。2026-11-27 パズルで足した）
+static var view_extent := 1.0
+
 func _on_screen() -> bool:
 	var m := VISIBLE_MARGIN
+	if view_extent != 1.0:
+		var e := view_extent
+		return position.x > 160.0 - 160.0 * e - m and position.x < 160.0 + 160.0 * e + m \
+			and position.y + m > 90.0 - 90.0 * e and position.y - _layers.size() * layer_step() - m < 90.0 + 90.0 * e
 	return position.x > -m and position.x < 320.0 + m \
 		and position.y + m > 0.0 and position.y - _layers.size() * layer_step() - m < 180.0
 
