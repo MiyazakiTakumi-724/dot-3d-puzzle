@@ -100,10 +100,12 @@ static func create(s: StageData) -> PuzzleState:
 				for c in e["cells"]:
 					p._lifts[c] = {"channel": e.get("channel", "a"), "low": e.get("low", 0), "high": e.get("high", 1)}
 			"teleport":
-				var a: Vector2i = e["cells"][0]
-				var b: Vector2i = e["cells"][1]
-				p._teleports[a] = b
-				p._teleports[b] = a
+				# 2つで1組。作る途中の1つだけのものは、まだ働かない
+				if e["cells"].size() == 2:
+					var a: Vector2i = e["cells"][0]
+					var b: Vector2i = e["cells"][1]
+					p._teleports[a] = b
+					p._teleports[b] = a
 			"spring":
 				p._springs[e["cell"]] = true
 			"crumble":

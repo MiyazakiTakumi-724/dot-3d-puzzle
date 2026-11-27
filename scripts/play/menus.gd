@@ -48,6 +48,7 @@ var _codex_cam: StackCamera
 var _codex_holder: Node2D
 var _codex_sprite: StackSprite
 var _sfx_buttons: Array = []
+var _bgm_buttons: Array = []
 var _full_button: Button
 
 func _ready() -> void:
@@ -186,8 +187,7 @@ func _stage_button(id: String, w: float) -> Button:
 	return b
 
 func _refresh_stages() -> void:
-	for c in _region_tabs.get_children():
-		c.free()
+	_clear(_region_tabs)
 	var names: Array = Regions.LIST.map(func(r): return r["name"]) + Regions.LATER
 	for r in names.size():
 		var b := Button.new()
@@ -201,10 +201,8 @@ func _refresh_stages() -> void:
 			b.modulate = GOLD
 		b.pressed.connect(func(): Sfx.play("ui_click"); region = r; _refresh_stages())
 		_region_tabs.add_child(b)
-	for c in _grid.get_children():
-		c.free()
-	for c in _hidden_row.get_children():
-		c.free()
+	_clear(_grid)
+	_clear(_hidden_row)
 	var reg: Dictionary = Regions.LIST[region]
 	var total := 0
 	for id in reg["stages"]:
@@ -265,8 +263,7 @@ func _build_codex() -> void:
 	_back_button(p)
 
 func _refresh_codex() -> void:
-	for c in _codex_tabs.get_children():
-		c.free()
+	_clear(_codex_tabs)
 	for g in Codex.GROUPS.size():
 		var t := Button.new()
 		UiText.style_button(t)
@@ -277,8 +274,7 @@ func _refresh_codex() -> void:
 			t.modulate = GOLD
 		t.pressed.connect(func(): Sfx.play("ui_click"); codex_group = g; _refresh_codex())
 		_codex_tabs.add_child(t)
-	for c in _codex_grid.get_children():
-		c.free()
+	_clear(_codex_grid)
 	var first := ""
 	for id in Codex.ENTRIES:
 		if Codex.group(id) != codex_group:
@@ -390,8 +386,7 @@ func _build_custom() -> void:
 	_button(p, "作る", Vector2(250, 162), 64, func(): custom_edit.emit(""))
 
 func _refresh_custom() -> void:
-	for c in _custom_list.get_children():
-		c.free()
+	_clear(_custom_list)
 	var list := CustomStages.list()
 	if list.is_empty():
 		var l := UiText.label()
@@ -435,8 +430,7 @@ func _build_memories() -> void:
 	_button(p, "もどる（Esc）", Vector2(6, 162), 70, func(): open("stages"))
 
 func _refresh_memories() -> void:
-	for c in _memory_tabs.get_children():
-		c.free()
+	_clear(_memory_tabs)
 	for r in Regions.LIST.size():
 		var b := Button.new()
 		UiText.style_button(b)
@@ -460,14 +454,18 @@ func _refresh_memories() -> void:
 func _build_settings() -> void:
 	var p := _page("settings")
 	_text(p, Vector2(0, 26), 320, "設定", true, GOLD)
-	_text(p, Vector2(40, 58), 70, "効果音", false, DIM)
 	var names := ["なし", "小", "中", "大"]
+	_text(p, Vector2(40, 54), 70, "BGM", false, DIM)
 	for i in 4:
-		var b := _button(p, names[i], Vector2(120 + i * 34, 56), 30, func(): progress.sfx = i; _apply_settings())
+		var b := _button(p, names[i], Vector2(120 + i * 34, 52), 30, func(): progress.bgm = i; _apply_settings())
+		_bgm_buttons.append(b)
+	_text(p, Vector2(40, 76), 70, "効果音", false, DIM)
+	for i in 4:
+		var b := _button(p, names[i], Vector2(120 + i * 34, 74), 30, func(): progress.sfx = i; _apply_settings())
 		_sfx_buttons.append(b)
-	_text(p, Vector2(40, 82), 70, "全画面", false, DIM)
-	_full_button = _button(p, "", Vector2(120, 80), 64, func(): progress.fullscreen = not progress.fullscreen; _apply_settings())
-	var note := _text(p, Vector2(0, 110), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
+	_text(p, Vector2(40, 98), 70, "全画面", false, DIM)
+	_full_button = _button(p, "", Vector2(120, 96), 64, func(): progress.fullscreen = not progress.fullscreen; _apply_settings())
+	var note := _text(p, Vector2(0, 122), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
 	note.size = Vector2(320, 26)
 	_back_button(p)
 
@@ -475,10 +473,14 @@ func _refresh_settings() -> void:
 	for i in _sfx_buttons.size():
 		var b: Button = _sfx_buttons[i]
 		b.modulate = GOLD if i == progress.sfx else Color.WHITE
+	for i in _bgm_buttons.size():
+		var b: Button = _bgm_buttons[i]
+		b.modulate = GOLD if i == progress.bgm else Color.WHITE
 	_full_button.text = "オン" if progress.fullscreen else "オフ"
 
 func _apply_settings() -> void:
 	Sfx.level = progress.sfx
+	Bgm.level = progress.bgm
 	_refresh_settings()
 	settings_changed.emit()
 
@@ -519,3 +521,9 @@ func back() -> bool:
 func _process(delta: float) -> void:
 	if visible and page == "codex" and _codex_cam != null:
 		_codex_cam.angle = wrapf(_codex_cam.angle + delta * 0.8, -PI, PI)
+
+## 子をすべて外して消す。押されたボタンが自分の入れ物を作り直すことがあるので、すぐには消さない（queue_free）。
+func _clear(node: Node) -> void:
+	for c in node.get_children():
+		node.remove_child(c)
+		c.queue_free()

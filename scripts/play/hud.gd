@@ -30,6 +30,7 @@ var _points := ""
 var _hint_text := ""
 var _hint_ready := false
 var _hint_button: Button
+var _back_button: Button
 var _help: Label
 var _panel: PanelContainer
 var _panel_title: Label
@@ -67,6 +68,14 @@ func _ready() -> void:
 	_hint_button.visible = false
 	_hint_button.pressed.connect(func(): Sfx.play("ui_click"); hint_pressed.emit())
 	root.add_child(_hint_button)
+	# ためしている間だけ：作る画面へ戻るボタン（Esc と同じ）
+	_back_button = Button.new()
+	UiText.style_button(_back_button)
+	_back_button.focus_mode = Control.FOCUS_NONE
+	_back_button.position = Vector2(6, 163)
+	_back_button.visible = false
+	_back_button.pressed.connect(func(): Sfx.play("ui_close"); menu_pressed.emit())
+	root.add_child(_back_button)
 	# 操作の説明はいつもは出さず、E で画面の中央に出す。右下に小さく案内だけ
 	_help = _label(root, Vector2(164, 166))
 	_help.size = Vector2(152, 12)
@@ -175,13 +184,18 @@ static func help_text(s: StageData) -> String:
 		lines.append("F　はしごを掛ける")
 	if kinds.has("rope"):
 		lines.append("G　縄で2マス先へ渡る")
-	lines.append("ダブルクリック　敵と仕掛けの動き（Tab で全部）")
+	lines.append("右クリック・ダブルクリック　敵と仕掛けの動き（Tab で全部）")
 	lines.append("右ドラッグ　回す　ホイール長押し　自由に見る")
 	lines.append("V・ホイール　近く／全体")
 	lines.append("X　1手戻す　R　やり直す　Z　ポイント")
 	return "\n".join(lines)
 
 ## ヒントを出せるようにする（2回続けて失敗したとき）。ヒントのないステージでは出さない。
+## 左下の戻るボタン（"" で隠す）。ためしている間に「作る画面へ（Esc）」を出す。
+func set_back(label: String) -> void:
+	_back_button.text = label
+	_back_button.visible = label != ""
+
 func set_hint_ready(on: bool) -> void:
 	_hint_ready = on and _hint_text != ""
 	_hint_button.visible = _hint_ready

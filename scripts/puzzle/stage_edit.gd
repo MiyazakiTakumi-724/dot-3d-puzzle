@@ -2,30 +2,40 @@ class_name StageEdit
 extends RefCounted
 ## カスタムのステージを作る（2026-11-27）：ステージの JSON の形（StageData.to_dict と同じ）を、道具でマスごとに書きかえる。
 ## 描くのは scripts/play/editor.gd。ここは描画に依存しないので単体テストできる。
+## 2026-11-27 夜の直し（ユーザーの指示）：「高く」を「地面」に、「低く」はなくし、消すで何もなければ1段低く。
+## 敵の動き（スライムの道・向き・撃つ間）と、押し板・水晶のつなぎ先は、置いた物をダブルクリックして選んでから決める。
 
 const MIN_SIZE := 5
 const MAX_SIZE := 12
 const MAX_H := 6
 const DIR_NAMES := ["N", "E", "S", "W"]
+const DIR_LABEL := {"N": "北", "E": "東", "S": "南", "W": "西"}
 
 ## 道具：id -> [名前, 図鑑の id（見たことがあれば使える。"" はいつでも）]
 const TOOLS := {
-	"up": ["高く", ""], "down": ["低く", ""], "void": ["穴", ""],
+	"ground": ["地面", ""], "void": ["穴", ""],
 	"tree": ["木", ""], "rock": ["岩", ""], "water": ["水", "water"],
 	"hero": ["主人公", ""], "flag": ["旗", ""],
 	"slime": ["スライム", "slime"], "archer": ["射手", "archer"], "boar": ["イノシシ", "boar"],
-	"plate": ["押し板", "plate"], "gate": ["門", "gate"], "crystal": ["水晶", "crystal"], "lift": ["動く床", "lift"],
+	"plate": ["押し板", "plate"], "crystal": ["水晶", "crystal"], "gate": ["門", "gate"], "lift": ["動く床", "lift"],
 	"magnet": ["磁石", "magnet"], "teleport": ["ワープ床", "teleport"], "spring": ["ジャンプ台", "spring"],
 	"crumble": ["崩れる床", "crumble"], "platform": ["浮き足場", "platform"], "ice": ["氷", "ice"],
 	"mirror": ["鏡", "mirror"], "crate": ["木の箱", "crate"], "slope": ["坂", "slope"],
 	"ladder": ["はしご", "ladder"], "rope": ["縄", "rope"], "spare": ["予備の鉄球", "spare"],
 	"erase": ["消す", ""],
 }
+## 名前（選んだ物の窓に出す）
+const NAMES := {"slime": "スライム", "archer": "射手", "boar": "イノシシ", "plate": "押し板", "crystal": "水晶",
+	"gate": "門", "lift": "動く床", "magnet": "磁石", "mirror": "鏡", "slope": "坂", "teleport": "ワープ床",
+	"spring": "ジャンプ台", "crumble": "崩れる床", "platform": "浮き足場", "ice": "氷", "crate": "木の箱", "item": "道具"}
 ## 1マスに1つの物（cell を持つ）
 const SINGLE := ["archer", "boar", "plate", "gate", "crystal", "magnet", "spring", "mirror"]
 ## いくつものマスをまとめて持つ物（cells）
 const MULTI := ["crumble", "ice", "crate"]
 const ITEMS := ["ladder", "rope", "spare"]
+## つなぐ元（押すと動かす物）とつなぎ先
+const TRIGGERS := ["plate", "crystal"]
+const TARGETS := ["gate", "lift", "magnet"]
 
 var d := {}
 
@@ -119,36 +129,34 @@ func resize(n: int) -> void:
 	if hero_cell().x < 0:
 		_set_obj(Vector2i(0, 0), "@")
 
-## 道具を c に使う。dir は向き（0〜3）、ch は色（"a"・"b"・"c"）。何か変わったら true。
-func apply(tool: String, c: Vector2i, dir := 2, ch := "a") -> bool:
+## 道具を c に使う。何か変わったら true。同じ物がもうあれば何もしない（ダブルクリックの1回目のため）。
+func apply(tool: String, c: Vector2i) -> bool:
 	if not in_bounds(c):
 		return false
 	var h := height(c)
 	match tool:
-		"up":
+		"ground":
 			if h >= MAX_H:
 				return false
 			_set_height(c, maxi(0, h + 1))
 			return true
-		"down":
-			if h <= 0:
-				return false
-			_set_height(c, h - 1)
-			return true
 		"void":
 			if obj(c) == "@" or h < 0:
 				return false
-			erase(c)
+			_clear_cell_entities(c)
+			if obj(c) != ".":
+				_set_obj(c, ".")
 			_set_height(c, -1)
 			return true
 		"tree", "rock", "water":
-			if h < 0 or obj(c) == "@":
+			var o: String = {"tree": "T", "rock": "R", "water": "~"}[tool]
+			if h < 0 or obj(c) == "@" or obj(c) == o:
 				return false
 			_clear_cell_entities(c)
-			_set_obj(c, {"tree": "T", "rock": "R", "water": "~"}[tool])
+			_set_obj(c, o)
 			return true
 		"hero":
-			if h < 0:
+			if h < 0 or obj(c) == "@":
 				return false
 			var old := hero_cell()
 			if old.x >= 0:
@@ -157,7 +165,7 @@ func apply(tool: String, c: Vector2i, dir := 2, ch := "a") -> bool:
 			_set_obj(c, "@")
 			return true
 		"flag":
-			if h < 0 or obj(c) == "@":
+			if h < 0 or obj(c) == "@" or obj(c) == "G":
 				return false
 			_set_obj(c, "G")
 			if not d["objectives"].has("goal"):
@@ -167,94 +175,87 @@ func apply(tool: String, c: Vector2i, dir := 2, ch := "a") -> bool:
 			return erase(c)
 	if h < 0 or obj(c) in ["T", "R", "~"]:
 		return false
-	var ents: Array = d["entities"]
-	if tool == "slime":
-		for e in ents:
-			if e["type"] != "slime":
-				continue
-			var path: Array = e["path"]
-			var last := Vector2i(path[-1][0], path[-1][1])
-			if absi(last.x - c.x) + absi(last.y - c.y) == 1 and not _has_cell(path, c):
-				path.append([c.x, c.y])
-				return true
-		_clear_cell_entities(c)
-		d["entities"].append({"type": "slime", "path": [[c.x, c.y]], "mode": "pingpong", "start": 0})
-		return true
+	var at := entity_at(c)
+	if at >= 0 and _same_tool(d["entities"][at], tool):
+		return false
 	if tool in ITEMS:
 		_clear_cell_entities(c)
 		d["entities"].append({"type": "item", "cell": [c.x, c.y], "kind": tool})
 		return true
+	if tool == "slime":
+		_clear_cell_entities(c)
+		d["entities"].append({"type": "slime", "path": [[c.x, c.y]], "mode": "pingpong", "start": 0})
+		return true
 	if tool in SINGLE:
-		for e in ents:
-			if e["type"] == tool and e.has("cell") and Vector2i(e["cell"][0], e["cell"][1]) == c:
-				# もう一度押すと向きや間を変える
-				if tool == "archer":
-					e["period"] = 2 + (int(e.get("period", 2)) - 1) % 3
-					e["dir"] = DIR_NAMES[dir]
-				elif tool == "boar":
-					e["dir"] = DIR_NAMES[dir]
-				elif tool == "mirror":
-					e["kind"] = "\\" if e.get("kind", "/") == "/" else "/"
-				elif e.has("channel"):
-					e["channel"] = ch
-				return true
 		_clear_cell_entities(c)
 		var ne := {"type": tool, "cell": [c.x, c.y]}
 		match tool:
 			"archer":
-				ne["dir"] = DIR_NAMES[dir]
+				ne["dir"] = "S"
 				ne["period"] = 2
 				ne["phase"] = 0
 			"boar":
-				ne["dir"] = DIR_NAMES[dir]
+				ne["dir"] = "S"
 			"mirror":
 				ne["kind"] = "/"
-			"plate", "gate", "crystal", "magnet":
-				ne["channel"] = ch
+			"plate", "gate", "crystal":
+				ne["channel"] = _free_channel()
 		d["entities"].append(ne)
 		return true
 	# まとめて持つ物
 	_clear_cell_entities(c)
-	ents = d["entities"]
+	var ents: Array = d["entities"]
 	var target = null
 	for e in ents:
 		if e["type"] != tool:
 			continue
 		match tool:
 			"lift":
-				if e.get("channel", "a") == ch:
+				# となりの、同じ低さの動く床につなげる
+				if int(e.get("low", 0)) == h and _touches(e["cells"], c):
 					target = e
 			"platform":
 				if int(e.get("h", 0)) == h + 2:
 					target = e
-			"slope":
-				if e.get("dir", "S") == DIR_NAMES[dir]:
-					target = e
 			"teleport":
 				if e["cells"].size() < 2:
 					target = e
+			"slope":
+				pass  # 坂は1マスずつ（向きをマスごとに決める）
 			_:
 				target = e
+		if target != null:
+			break
 	if target == null:
 		target = {"type": tool, "cells": []}
 		match tool:
 			"lift":
-				target["channel"] = ch
+				target["channel"] = _free_channel()
 				target["low"] = h
 				target["high"] = mini(MAX_H, h + 2)
 			"platform":
 				target["h"] = h + 2
 			"slope":
-				target["dir"] = DIR_NAMES[dir]
+				target["dir"] = "S"
 		ents.append(target)
 	target["cells"].append([c.x, c.y])
 	return true
 
-## c にある物を消す（主人公は残す。地形の木・岩・水・旗も消す）。
+func _same_tool(e: Dictionary, tool: String) -> bool:
+	if e["type"] == "item":
+		return e.get("kind", "") == tool
+	return e["type"] == tool
+
+## c にある物を消す（主人公は残す）。消す物がなければ、地面を1段低くする。
 func erase(c: Vector2i) -> bool:
+	if not in_bounds(c):
+		return false
 	var changed := _clear_cell_entities(c)
 	if obj(c) in ["T", "R", "~", "G", "F"]:
 		_set_obj(c, ".")
+		changed = true
+	if not changed and height(c) > 0:
+		_set_height(c, height(c) - 1)
 		changed = true
 	return changed
 
@@ -277,9 +278,176 @@ func _clear_cell_entities(c: Vector2i) -> bool:
 	d["entities"] = keep
 	return changed
 
+## c にある物の番号（d["entities"] の何番目か）。なければ -1。
+func entity_at(c: Vector2i) -> int:
+	var ents: Array = d["entities"]
+	for i in ents.size():
+		if _cells_of(ents[i]).has(c):
+			return i
+	return -1
+
+## 選んだ物で決められること："route"（スライムの道）・"link"（つなぎ先）・"archer"（向きと撃つ間）・
+## "dir"（向き：イノシシ・坂）・"mirror"（向き）・"lift"（上がる高さ）・""（決めることはない）。
+func select_kind(i: int) -> String:
+	if i < 0 or i >= d["entities"].size():
+		return ""
+	var t: String = d["entities"][i]["type"]
+	match t:
+		"slime":
+			return "route"
+		"plate", "crystal":
+			return "link"
+		"archer":
+			return "archer"
+		"boar", "slope":
+			return "dir"
+		"mirror":
+			return "mirror"
+		"lift":
+			return "lift"
+	return ""
+
+# ---- スライムの道 ----
+
+## 道の最後のとなりのマスなら、道をのばす。
+func route_click(i: int, c: Vector2i) -> bool:
+	var e: Dictionary = d["entities"][i]
+	var path: Array = e["path"]
+	var last := Vector2i(path[-1][0], path[-1][1])
+	if not in_bounds(c) or absi(last.x - c.x) + absi(last.y - c.y) != 1 or _has_cell(path, c):
+		return false
+	if height(c) < 0 or obj(c) in ["T", "R", "~"]:
+		return false
+	var other := entity_at(c)
+	if other >= 0 and other != i:
+		return false
+	path.append([c.x, c.y])
+	return true
+
+## 道の最後を1つ戻す（はじめのマスは残す）。
+func route_back(i: int) -> bool:
+	var path: Array = d["entities"][i]["path"]
+	if path.size() <= 1:
+		return false
+	path.pop_back()
+	return true
+
+func route_clear(i: int) -> bool:
+	var path: Array = d["entities"][i]["path"]
+	if path.size() <= 1:
+		return false
+	d["entities"][i]["path"] = [path[0]]
+	return true
+
+## 往復（pingpong）と一周（loop）を切りかえる。
+func toggle_mode(i: int) -> void:
+	var e: Dictionary = d["entities"][i]
+	e["mode"] = "loop" if e.get("mode", "pingpong") == "pingpong" else "pingpong"
+
+static func loop_closed(path: Array) -> bool:
+	if path.size() < 4:
+		return false
+	return absi(path[0][0] - path[-1][0]) + absi(path[0][1] - path[-1][1]) == 1
+
+# ---- 向き・撃つ間・高さ ----
+
+## 向きを右回りに変える（射手・イノシシ・坂）。鏡は / と \ を入れかえる。
+func turn(i: int) -> void:
+	var e: Dictionary = d["entities"][i]
+	if e["type"] == "mirror":
+		e["kind"] = "\\" if e.get("kind", "/") == "/" else "/"
+		return
+	var k := DIR_NAMES.find(e.get("dir", "S"))
+	e["dir"] = DIR_NAMES[(k + 1) % 4]
+
+func set_period(i: int, add: int) -> void:
+	var e: Dictionary = d["entities"][i]
+	e["period"] = clampi(int(e.get("period", 2)) + add, 2, 4)
+	e["phase"] = mini(int(e.get("phase", 0)), int(e["period"]) - 1)
+
+## 動く床の上がった高さを変える（下がった高さより1段以上上、MAX_H まで）。
+func lift_high(i: int, add: int) -> void:
+	var e: Dictionary = d["entities"][i]
+	e["high"] = clampi(int(e.get("high", 1)) + add, int(e.get("low", 0)) + 1, MAX_H)
+
+# ---- つなぐ（押し板・水晶 → 門・動く床・磁石） ----
+
+## 選んだ押し板・水晶（i）から、c にある門・動く床・磁石へつなぐ。もうつながっていれば外す。何か変わったら true。
+func link_click(i: int, c: Vector2i) -> bool:
+	var src: Dictionary = d["entities"][i]
+	var j := entity_at(c)
+	if j < 0 or j == i or not d["entities"][j]["type"] in TARGETS:
+		return false
+	var dst: Dictionary = d["entities"][j]
+	var ch: String = src.get("channel", "")
+	var dch: String = dst.get("channel", "")
+	if ch != "" and dch == ch:
+		# 外す：門・動く床は自分だけの色に、磁石はいつも引くに戻す
+		if dst["type"] == "magnet":
+			dst.erase("channel")
+		else:
+			dst["channel"] = _free_channel()
+		return true
+	if ch == "" or not _has_targets(ch, i):
+		# つなぎ先のない押し板は、門の側の色に入る（2つの押し板で同じ門を開けられる）
+		if dch != "" and _has_triggers(dch):
+			src["channel"] = dch
+			return true
+		if ch == "":
+			ch = _free_channel()
+			src["channel"] = ch
+	dst["channel"] = ch
+	return true
+
+## i の押し板・水晶がつながっている物の番号。
+func links_of(i: int) -> Array:
+	var ch: String = d["entities"][i].get("channel", "")
+	var out: Array = []
+	if ch == "":
+		return out
+	var ents: Array = d["entities"]
+	for j in ents.size():
+		if j != i and ents[j]["type"] in TARGETS and ents[j].get("channel", "") == ch:
+			out.append(j)
+	return out
+
+func _has_targets(ch: String, except := -1) -> bool:
+	var ents: Array = d["entities"]
+	for j in ents.size():
+		if j != except and ents[j]["type"] in TARGETS and ents[j].get("channel", "") == ch:
+			return true
+	return false
+
+func _has_triggers(ch: String) -> bool:
+	for e in d["entities"]:
+		if e["type"] in TRIGGERS and e.get("channel", "") == ch:
+			return true
+	return false
+
+## まだだれも使っていない色（チャンネル）の名前。
+func _free_channel() -> String:
+	var used := {}
+	for e in d["entities"]:
+		if e.has("channel"):
+			used[e["channel"]] = true
+	for k in 26:
+		var name := char(97 + k)
+		if not used.has(name):
+			return name
+	var n := 27
+	while used.has("c%d" % n):
+		n += 1
+	return "c%d" % n
+
 static func _has_cell(list: Array, c: Vector2i) -> bool:
 	for v in list:
 		if v[0] == c.x and v[1] == c.y:
+			return true
+	return false
+
+static func _touches(list: Array, c: Vector2i) -> bool:
+	for v in list:
+		if absi(v[0] - c.x) + absi(v[1] - c.y) == 1:
 			return true
 	return false
 
@@ -294,6 +462,7 @@ static func _cells_of(e: Dictionary) -> Array:
 	return out
 
 ## 遊べる形か（主人公がいる・目標がある・旗が目標なら旗がある・敵を倒すなら敵がいる・ワープは2つずつ）。だめなら理由。
+## これがあるうちは、ためせない。
 func problem() -> String:
 	if hero_cell().x < 0:
 		return "主人公を置こう"
@@ -312,6 +481,24 @@ func problem() -> String:
 		if e["type"] == "teleport" and e["cells"].size() != 2:
 			return "ワープ床は2つで1組"
 	return ""
+
+## まだ決めていないかもしれない所（ためす前に注意する。そのままでもためせる）。
+func warnings() -> Array:
+	var out: Array = []
+	var ents: Array = d["entities"]
+	for i in ents.size():
+		var e: Dictionary = ents[i]
+		var t: String = e["type"]
+		var msg := ""
+		if t in TRIGGERS and not _has_targets(e.get("channel", ""), i):
+			msg = "%sが何ともつながっていない" % NAMES[t]
+		elif t in ["gate", "lift"] and not _has_triggers(e.get("channel", "")):
+			msg = "%sが押し板や水晶とつながっていない" % NAMES[t]
+		elif t == "slime" and e.get("mode", "pingpong") == "loop" and not loop_closed(e["path"]):
+			msg = "スライムの一周の道が閉じていない"
+		if msg != "" and not out.has(msg):
+			out.append(msg)
+	return out
 
 ## 作った人がクリアしたターン数を最短にする。目標ターン数は作った人が決める（最短より少なくはできない）。
 func set_result(best_turns: int) -> void:

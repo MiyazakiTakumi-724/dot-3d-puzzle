@@ -25,6 +25,10 @@ var show_all := false
 var selected_channels := {}
 ## true なら入力を受けない（ステージを選ぶ画面の後ろで回すとき）
 var demo := false
+## demo のときにカメラをゆっくり回すか（はじめの画面だけ。作る画面では回さない。2026-11-27）
+var spin := true
+## 枠で囲んで見せるマス（作る画面で選んだ物）
+var marks: Array = []
 
 var _terrain_root: Node2D
 var _props_root: Node2D
@@ -48,8 +52,6 @@ var _crate_move := {}  # 押した箱：{sprite, from, to, h0, h1}
 var _crates_root: Node2D
 var _pick_map: HeightMap  # クリックの判定用（箱と浮き足場の高さも入れる）
 ## クリックした所に敵がいるときは、ダブルクリック（敵の動きを見る）かどうか分かるまで少し待つ
-const CLICK_WAIT := 0.28
-var _pending_click := {}  # {"t": 残りの秒, "action": 行動, "dir": 向き}
 ## 浮き足場の板の描く順番（下をくぐるものより後、上に乗るものより先）
 const PLATFORM_BIAS := 4
 ## ボスはふつうの敵より大きく描く
@@ -112,7 +114,6 @@ func _rebuild_all() -> void:
 	_enemy_moves.clear()
 	_ball_paths.clear()
 	_crate_move.clear()
-	_pending_click.clear()
 	_sync_crates()
 	_dying = 0.0
 	_place_actors(1.0)
@@ -636,34 +637,34 @@ func descend() -> bool:
 func click(screen: Vector2, double := false) -> void:
 	if demo:
 		return
+	if double:
+		# 2回目のクリック：敵や仕掛けなら動きを見せる（1回目の行動は、もうすんでいる）
+		toggle_route(screen)
+		return
+	# すぐに動く（2026-11-27：ダブルクリックを待つと、敵の上に落とすときに遅れて感じた）
+	var act := click_action(cell_under(screen))
+	if not act.is_empty():
+		try_action(act[0], act[1])
+
+## 画面の点の下の敵か仕掛けの動きを、見せる／隠す（ダブルクリック・右クリック）。何かあれば true。
+func toggle_route(screen: Vector2) -> bool:
 	var hit := enemy_under(screen)
-	var c := cell_under(screen)
-	var ch := state.channel_at(c) if hit < 0 else ""
-	if double and hit >= 0:
-		_pending_click.clear()
+	if hit >= 0:
 		if selected.has(hit):
 			selected.erase(hit)
 		else:
 			selected[hit] = true
 		Sfx.play("ui_click")
-		return
-	if double and ch != "":
-		_pending_click.clear()
+		return true
+	var ch := state.channel_at(cell_under(screen))
+	if ch != "":
 		if selected_channels.has(ch):
 			selected_channels.erase(ch)
 		else:
 			selected_channels[ch] = true
 		Sfx.play("ui_click")
-		return
-	if double:
-		return  # 2回目のクリックは、1回目の行動ですんでいる
-	var act := click_action(c)
-	if act.is_empty():
-		return
-	if hit >= 0 or ch != "" or state.enemy_at(c, 0) >= 0 or state.enemy_at(c, 1) >= 0:
-		_pending_click = {"t": CLICK_WAIT, "action": act[0], "dir": act[1]}
-	else:
-		try_action(act[0], act[1])
+		return true
+	return false
 
 ## マス c をクリックしたときの行動 [行動, 向き]（なければ空）。
 func click_action(c: Vector2i) -> Array:
@@ -819,12 +820,6 @@ func _play_sounds() -> void:
 func _process(delta: float) -> void:
 	if camera == null or state == null:
 		return
-	if not _pending_click.is_empty():
-		_pending_click["t"] -= delta
-		if _pending_click["t"] <= 0.0:
-			var pc := _pending_click
-			_pending_click = {}
-			try_action(pc["action"], pc["dir"])
 	if _anim_t < 1.0:
 		var before := _anim_t
 		_anim_t = minf(1.0, _anim_t + delta / _anim_dur)
@@ -843,7 +838,7 @@ func _process(delta: float) -> void:
 	if _clear_t >= 0.0:
 		_clear_t += delta
 		_step_confetti(delta)
-	if demo:
+	if demo and spin:
 		camera.angle = wrapf(camera.angle + delta * 0.25, -PI, PI)
 
 func _finish_anim() -> void:

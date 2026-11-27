@@ -12,6 +12,8 @@ var board: PuzzleBoard
 var hud: PuzzleHud
 var menus: PuzzleMenus
 var editor: StageEditor
+## BGM（画面の確認と headless では作らない）
+var bgm: Bgm
 ## 遊び方："" は本編、"edit" は作る画面、"test" は作ったステージをためす、"custom" はカスタムのステージを遊ぶ
 var mode := ""
 var custom_id := ""
@@ -25,6 +27,8 @@ var zoomed_in := true
 var _fails := 0
 ## ホイールを押している間は自由に見る（ドラッグで動かす・回す）。離すと元のカメラに戻る
 var _free_look := false
+## 右ボタンを押した所（動かさずに離したら、敵や仕掛けの動きを見せる。動かせばカメラを回す）
+var _right_from := Vector2(-1, -1)
 var _free_angle := 0.0
 var _free_pan := Vector2.ZERO
 
@@ -44,6 +48,10 @@ func set_zoom(near: bool) -> void:
 
 func _ready() -> void:
 	Sfx.attach(self)
+	if not _screenshot_mode() and DisplayServer.get_name() != "headless":
+		bgm = Bgm.new()
+		add_child(bgm)
+		bgm.warm(["title", "grass", "hill", "boss"])
 	camera = StackCamera.new()
 	camera.key_turn = false  # パズルではカメラは右ドラッグだけで回す
 	add_child(camera)
@@ -94,8 +102,14 @@ func _screenshot_mode() -> bool:
 			return true
 	return false
 
+## 鳴らす曲を替える（BGM がないときは何もしない）。
+func _music(name: String) -> void:
+	if bgm:
+		bgm.play(name)
+
 func _on_settings(save := true) -> void:
 	Sfx.level = progress.sfx
+	Bgm.level = progress.bgm
 	if not _screenshot_mode() and DisplayServer.get_name() != "headless":
 		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if progress.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != want:
@@ -116,6 +130,7 @@ func _load_stage(i: int, show_points := false) -> void:
 	camera.focus_height = 8.0
 	hud.show_stage(Regions.label(stage_ids[i]), s, show_points)
 	hud.menu_label = "ステージを選ぶ"
+	hud.set_back("")
 	hud.set_hint_ready(_fails >= 2)
 	hud.update_state(board.state)
 
@@ -135,6 +150,7 @@ func start_stage(i: int) -> void:
 	hud.visible = true
 	zoomed_in = not near_default(board.stage)
 	set_zoom(near_default(board.stage))
+	_music(Bgm.track_for(stage_ids[i], board.stage))
 	Sfx.play("ui_open")
 
 ## はじめの画面（page：title・stages・codex・settings）。後ろで1面の箱庭を回す。
@@ -145,9 +161,12 @@ func show_menu(page := "title") -> void:
 	set_zoom(true)
 	_load_stage(0 if page == "title" else current)
 	board.demo = true
+	board.spin = true
+	board.marks = []
 	hud.visible = false
 	menus.region = maxi(0, Regions.region_of(stage_ids[current]))
 	menus.open(page)
+	_music("title")
 
 func _on_changed() -> void:
 	hud.update_state(board.state)
@@ -198,6 +217,10 @@ func _on_finished(result: int) -> void:
 		hud.show_fail("turns")
 
 func _next_stage() -> void:
+	# カスタムとためしには「次の面」がない（Enter で本編の次の面へ飛んでいた。2026-11-27）
+	if mode == "test" or mode == "custom":
+		_to_menu()
+		return
 	var nxt := Regions.next_id(stage_ids[current])
 	if nxt != "":
 		start_stage(stage_ids.find(nxt))
@@ -230,6 +253,7 @@ func open_editor(id: String) -> void:
 	camera.angle = -PI / 8
 	zoomed_in = true
 	set_zoom(false)
+	_music("title")
 	Sfx.play("ui_open")
 
 func _back_to_editor() -> void:
@@ -244,7 +268,9 @@ func _test_custom() -> void:
 	var s := editor.edit.stage()
 	s.par = 99  # ためすときは、目標ターン数で止めない
 	_play_stage_data(s, "ためし")
+	_music("grass")
 	hud.menu_label = "作る画面へ"
+	hud.set_back("作る画面へ（Esc）")
 	mode = "test"
 	editor.visible = false
 
@@ -254,7 +280,9 @@ func play_custom(id: String) -> void:
 		return
 	custom_id = id
 	_play_stage_data(StageData.from_dict(d), "カスタム")
+	_music(Bgm.track_for("custom", board.stage))
 	hud.menu_label = "一覧へ"
+	hud.set_back("")
 	mode = "custom"
 
 func _play_stage_data(s: StageData, label: String) -> void:
@@ -262,6 +290,7 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	progress.mark_seen(s.kinds())
 	board.setup(camera, s)
 	board.demo = false
+	board.marks = []
 	camera.angle = -PI / 8
 	camera.focus = board.center()
 	hud.show_stage(label, s, false)
@@ -295,14 +324,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if mode == "edit":
-		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-			Sfx.play("ui_close")
-			show_menu("custom")
-			get_viewport().set_input_as_handled()
-		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_ESCAPE:
+				if not editor.escape():
+					Sfx.play("ui_close")
+					show_menu("custom")
+				get_viewport().set_input_as_handled()
+			elif event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER] and not editor.typing():
+				editor.select(-1)
+				get_viewport().set_input_as_handled()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var at := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
 			if not editor.over_ui(at):
-				editor.click_cell(board.cell_under(board.get_local_mouse_position()))
+				editor.click_cell(board.cell_under(board.get_local_mouse_position()), event.double_click)
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+			# 右クリック（動かさずに離す）で消す。動かせばカメラを回す
+			if event.pressed:
+				_right_from = event.position
+			elif _right_from.x >= 0.0 and event.position.distance_to(_right_from) < 4.0:
+				var at3 := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
+				if not editor.over_ui(at3):
+					editor.right_cell(board.cell_under(board.get_local_mouse_position()))
 		elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var at2 := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
 			if not editor.over_ui(at2):
@@ -371,6 +413,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.hide_info()
 		elif not hud.panel_open():
 			board.click(board.get_local_mouse_position(), event.double_click)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if event.pressed:
+			_right_from = event.position
+		elif _right_from.x >= 0.0 and event.position.distance_to(_right_from) < 4.0 and not hud.panel_open():
+			board.toggle_route(board.get_local_mouse_position())
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		set_zoom(event.button_index == MOUSE_BUTTON_WHEEL_UP)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
@@ -424,13 +471,36 @@ func _apply_args() -> void:
 				progress.seen[id] = true
 			if menus.visible:
 				menus.open(menus.page)
-		elif a == "--edit":
+		elif a.begins_with("--edit"):
+			# 作る画面（=settings 設定の窓、=link 押し板のつなぎ先、=warn 注意の窓。ないときはスライムの道を作っている所）
+			var what := a.trim_prefix("--edit").trim_prefix("=")
+			for id in Codex.ENTRIES:
+				progress.seen[id] = true
 			open_editor("")
 			for c in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(2, 3)]:
 				editor.click_cell(c)
-			editor.tool = "slime"
-			editor.click_cell(Vector2i(4, 4))
-			editor.click_cell(Vector2i(5, 4))
+			match what:
+				"settings":
+					editor.open_settings()
+				"link", "warn":
+					editor.tool = "plate"
+					editor.click_cell(Vector2i(1, 5))
+					editor.tool = "gate"
+					editor.click_cell(Vector2i(4, 5))
+					editor.click_cell(Vector2i(4, 1))
+					if what == "warn":
+						editor._try()
+					else:
+						editor.click_cell(Vector2i(1, 5), true)
+						editor.click_cell(Vector2i(4, 5))
+						editor.click_cell(Vector2i(4, 1))
+				_:
+					editor.tool = "slime"
+					editor.click_cell(Vector2i(4, 4))
+					editor.click_cell(Vector2i(4, 4))
+					editor.click_cell(Vector2i(4, 4), true)
+					for c in [Vector2i(5, 4), Vector2i(5, 5), Vector2i(4, 5)]:
+						editor.click_cell(c)
 		elif a.begins_with("--region="):
 			# ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
 			menus.region = int(a.trim_prefix("--region="))

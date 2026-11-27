@@ -49,6 +49,7 @@ func _draw() -> void:
 	if board == null or board.state == null or camera == null:
 		return
 	var st := board.state
+	_draw_marks(st)
 	_draw_aim(st)
 	_draw_hero_mark(st)
 	var walkers: Array = []
@@ -86,6 +87,16 @@ func _draw() -> void:
 			draw_line(pts[k], pts[k + 1], Color(1, 0.9, 0.5, a), 1.0)
 			draw_line(pts[k], pts[k + 1], Color(1, 1, 1, a), 0.5)
 		draw_circle(pts[-1], 2.0 * a + 0.5, Color(1, 0.8, 0.4, a))
+
+## 作る画面で選んだ物のマスを、金色の枠で囲む。
+func _draw_marks(st: PuzzleState) -> void:
+	for c in board.marks:
+		if not st.in_bounds(c):
+			continue
+		var poly := _cell_poly(c, st.height(c) + 0.02, 0.92)
+		poly.append(poly[0])
+		draw_polyline(poly, Color(0, 0, 0, 0.6), 2.0)
+		draw_polyline(poly, Color("ffd23f"), 1.0)
 
 ## 主人公の頭の上の小さな印（崖や木の裏にいても、どこにいるか分かるように）。
 func _draw_hero_mark(_st: PuzzleState) -> void:
