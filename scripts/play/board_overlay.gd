@@ -63,6 +63,8 @@ func _draw() -> void:
 		if board.show_all or board.selected.has(i):
 			if e["kind"] == "archer":
 				_draw_archer_plan(st, i)
+			elif e["kind"] == "shadow":
+				_draw_shadow_plan(st, i)
 			else:
 				walkers.append(i)
 	if not walkers.is_empty():
@@ -75,6 +77,8 @@ func _draw() -> void:
 		var e: Dictionary = st.enemies[i]
 		if e["alive"] and e["kind"] == "archer" and not board.demo:
 			_draw_archer_timer(st, i)
+		if e["alive"] and e["kind"] == "beetle" and not board.demo:
+			_draw_shell_timer(st, i)
 		if e["alive"] and e.get("boss", false) and not board.demo:
 			_draw_boss_marks(st, i)
 	for s in _shots:
@@ -290,11 +294,56 @@ func _draw_archer_timer(st: PuzzleState, i: int) -> void:
 		draw_circle(p, 2.0, Color(0.95, 0.92, 0.85, 0.95))
 		draw_circle(p, 1.4, Color(1.0, 0.2, 0.15) if k == r else Color(0.08, 0.07, 0.1))
 
+## 甲虫：頭の上の丸。金色の丸がいまのターンに来ると殻が開いている（そのときに当てると倒せる）。
+## 射手と同じく、左から順にターンが進む。開いている間は全部の丸が光る。
+func _draw_shell_timer(st: PuzzleState, i: int) -> void:
+	var e: Dictionary = st.enemies[i]
+	var n: int = e["period"]
+	var r := posmod(st.turn + e["phase"], n)
+	var h := float(st.floor_height(e["cell"], e["layer"]))
+	var lift := (4.6 if e.get("boss", false) else 3.4)
+	var base := _pt(e["cell"], h + lift)
+	if e.get("boss", false):
+		base.y -= 6.0  # ハートの上
+	var open := st.beetle_open(i)
+	for k in n:
+		var p := base + Vector2((k - (n - 1) * 0.5) * 4.5, 0)
+		draw_circle(p, 2.0, Color(0.95, 0.92, 0.85, 0.95))
+		var col := Color(0.08, 0.07, 0.1)
+		if open:
+			col = Color(1.0, 0.82, 0.2)
+		elif k == r:
+			col = Color(0.55, 0.85, 1.0)
+		elif k == 0:
+			col = Color(0.45, 0.35, 0.12)  # 開く番
+		draw_circle(p, 1.4, col)
+
+## 影：主人公が東西南北のどれかへ歩いたら、影がどこへ行くか（行けない向きは×）。
+func _draw_shadow_plan(st: PuzzleState, i: int) -> void:
+	var e: Dictionary = st.enemies[i]
+	var col := enemy_color(i)
+	var from: Vector2i = e["cell"]
+	var h := float(st.floor_height(from, e["layer"]))
+	var c := PuzzleBoard.world(from)
+	for d in 4:
+		var to := st.shadow_step(i, d)
+		if to == from:
+			# 動けない向き：短い×
+			var q := _wpt(c + Vector2(PuzzleState.DIRS[(d + 2) % 4 if e.get("mirror", false) else d]) * 6.0, h + 0.3)
+			draw_line(q + Vector2(-1.5, -1.5), q + Vector2(1.5, 1.5), Color(0.9, 0.3, 0.3, 0.8), 1.0)
+			draw_line(q + Vector2(-1.5, 1.5), q + Vector2(1.5, -1.5), Color(0.9, 0.3, 0.3, 0.8), 1.0)
+			continue
+		var th := float(st.floor_height(to, 0))
+		var p0 := _wpt(c, h + 0.4)
+		var p1 := _wpt(PuzzleBoard.world(to), th + 0.4)
+		_arrow(p0.lerp(p1, 0.3), p1.lerp(p0, 0.15), Color(col.r, col.g, col.b, 0.9), 0.75)
+		draw_colored_polygon(_cell_poly(to, th, 0.5), Color(col.r, col.g, col.b, 0.18))
+
 ## ボスの頭の上：残りの体力のハート。目を回している間は星が回る。
 func _draw_boss_marks(st: PuzzleState, i: int) -> void:
 	var e: Dictionary = st.enemies[i]
 	var h := float(st.floor_height(e["cell"], e["layer"]))
-	var lift := 5.6 if e["kind"] == "archer" else 4.0
+	var lift := 5.6 if e["kind"] == "archer" else (4.6 if e["kind"] == "shadow" else 4.0)
 	var base := _pt(e["cell"], h + lift)
 	var n: int = e["max_hp"]
 	for k in n:

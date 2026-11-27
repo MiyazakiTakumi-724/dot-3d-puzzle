@@ -1,6 +1,7 @@
 class_name Bgm
 extends Node
-## BGM を鳴らす（2026-11-27）。曲は BgmSynth が作る。はじめて使う曲は別のスレッドで作り（数秒）、user://bgm/ に取っておく。
+## BGM を鳴らす（2026-11-27）。曲は BgmSynth が作り、tools/bgm_render.gd で前もって audio/bgm/*.ogg にしてある（4回目の直し：
+## 遊んでいる間に作ると、遅い PC では重かった）。ogg がない曲だけ、別のスレッドで作って user://bgm/ に取っておく。
 ## play(名前) で曲を替える（前の曲は FADE 秒で小さくなり、次の曲が大きくなる）。level は設定の大きさ（0 なし〜3 大）。
 
 const FADE := 0.8
@@ -43,17 +44,29 @@ func warm(names: Array) -> void:
 	_warm = names.duplicate()
 
 ## ステージで鳴らす曲：ぬしの面は boss、ほかは地方の曲。
+## 最後のぬし（闇の王の影）は last。
 static func track_for(id: String, stage: StageData) -> String:
 	for e in stage.entities:
 		if e.get("boss", false):
-			return "boss"
-	var r := Regions.region_of(id)
-	return ["grass", "hill"][r] if r >= 0 and r < 2 else "grass"
+			return "last" if e.get("type", "") == "shadow" else "boss"
+	return region_track(Regions.region_of(id))
+
+## 地方の曲（地方がなければ草原）。
+static func region_track(r: int) -> String:
+	const NAMES := ["grass", "hill", "mist", "lava", "tower"]
+	return NAMES[r] if r >= 0 and r < NAMES.size() else "grass"
 
 func _path(name: String) -> String:
 	return "%s/%s_v%d.pcm" % [DIR, name, BgmSynth.VERSION]
 
+## 前もって作ってある曲。
+static func baked_path(name: String) -> String:
+	return "res://audio/bgm/%s.ogg" % name
+
 func _load(name: String) -> void:
+	if ResourceLoader.exists(baked_path(name)):
+		_streams[name] = load(baked_path(name))
+		return
 	if FileAccess.file_exists(_path(name)):
 		var bytes := FileAccess.get_file_as_bytes(_path(name))
 		if bytes.size() > 0:
@@ -69,7 +82,7 @@ func _start_render() -> void:
 		name = ""
 		while not _warm.is_empty() and name == "":
 			var n: String = _warm.pop_front()
-			if not _streams.has(n) and not FileAccess.file_exists(_path(n)):
+			if not _streams.has(n) and not FileAccess.file_exists(_path(n)) and not ResourceLoader.exists(baked_path(n)):
 				name = n
 	if name == "":
 		return

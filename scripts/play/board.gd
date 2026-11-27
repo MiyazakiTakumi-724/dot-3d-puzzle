@@ -183,12 +183,27 @@ func _deco() -> Dictionary:
 	for c in stage.objects:
 		match stage.objects[c]:
 			"T":
-				d[c + OFFSET] = "tree" if Terrain.variant(c, 3) != 0 else "pine"
+				d[c + OFFSET] = _tree_look(c)
 			"R":
 				d[c + OFFSET] = "rock"
 			"F":
 				d[c + OFFSET] = "flower"
+			"~":
+				if stage.theme == "lava" and state.is_water(c):
+					d[c + OFFSET] = "lava"  # 溶岩の谷の水は溶岩に見せる（ルールは水と同じ）
 	return d
+
+## 木の見た目は地方で変える：霧の森はとがった木と枯れ木、溶岩の谷は枯れ木、闇の塔は石の柱。
+func _tree_look(c: Vector2i) -> String:
+	var v := Terrain.variant(c, 3)
+	match stage.theme:
+		"mist":
+			return "deadtree" if v == 0 else "pine"
+		"lava":
+			return "deadtree"
+		"tower":
+			return "column"
+	return "tree" if v != 0 else "pine"
 
 ## 地形の形（高さ・穴）が変わったときだけ作り直す。
 func _sync_terrain() -> void:
@@ -379,8 +394,8 @@ func _build_actors() -> void:
 		_add_ball_sprite()
 	_enemy_sprites.clear()
 	for e in state.enemies:
-		var s := _actor(EnemyModels.model(enemy_kind(e["kind"])), 2)
-		s.voxel_scale = EnemyModels.DRAW_SCALE * (BOSS_SCALE if e.get("boss", false) else 1.0)
+		var s := _actor(enemy_model(e["kind"], e.get("boss", false)), 2)
+		s.voxel_scale = model_scale(("boss_" if e.get("boss", false) else "") + e["kind"])
 		s.shadow_radius = 5.0
 		_enemy_sprites.append(s)
 	_ghosts = _ghosts.filter(func(g): return is_instance_valid(g))
@@ -404,7 +419,24 @@ static func enemy_kind(kind: String) -> EnemyKind.Kind:
 			return EnemyKind.Kind.SHOOTER
 		"boar":
 			return EnemyKind.Kind.CHARGER
+		"wolf":
+			return EnemyKind.Kind.WOLF
+		"beetle":
+			return EnemyKind.Kind.BEETLE
 	return EnemyKind.Kind.WEAK
+
+## 図鑑の id（slime・boss_wolf など）の模型を描く大きさ。敵は EnemyModels の大きさ、影は主人公と同じ、ぬしはさらに大きく。
+static func model_scale(id: String) -> float:
+	var boss := id.begins_with("boss_")
+	var kind := id.trim_prefix("boss_")
+	var base := EnemyModels.DRAW_SCALE if kind in ["slime", "archer", "boar", "wolf", "beetle"] else 0.5
+	return base * (BOSS_SCALE if boss else 1.0)
+
+## 敵の姿。影は主人公を暗くした姿（ぬしは王のかんむり）。
+static func enemy_model(kind: String, boss := false) -> VoxelModel:
+	if kind == "shadow":
+		return PuzzleProps.shadow_hero(boss)
+	return EnemyModels.model(enemy_kind(kind))
 
 func _actor(model: VoxelModel, bias: int) -> StackSprite:
 	var s := StackSprite.new()
@@ -494,6 +526,8 @@ func _place_actors(p: float) -> void:
 		s.draw_bias = _layer_bias(ep, eh, 2)
 		if e["kind"] == "archer" or e["kind"] == "boar":
 			s.turn = dir_turn(e["facing"]) if not (_enemy_moves.has(i) and p < 1.0) else s.turn
+		# 甲虫は殻が開いているターンだけ明るく光る
+		s.modulate = Color(1.35, 1.2, 0.75) if e["kind"] == "beetle" and state.beetle_open(i) else Color.WHITE
 		if _enemy_moves.has(i) and p < 1.0:
 			var mv: Array = _enemy_moves[i]
 			var d: Vector2i = mv[1] - mv[0]
@@ -560,7 +594,7 @@ func _make_ball_paths() -> void:
 				path["segs"].append({"from": ev["from"], "to": ev["to"], "h0": float(ev["z0"]), "h1": float(ev["z1"]), "kind": ev["kind"]})
 				path["cell"] = ev["to"]
 				path["end"] = Vector3i(ev["to"].x, ev["to"].y, 0)
-			"boss_hit":
+			"boss_hit", "shell":
 				for pth in _ball_paths:
 					if pth["end"] != null and pth["cell"] == ev["cell"]:
 						var last: Dictionary = pth["segs"][-1]
@@ -835,6 +869,8 @@ func _play_sounds() -> void:
 			"boss_hit":
 				Sfx.play("strike")
 				camera.shake(3.0)
+			"shell":
+				Sfx.play("block")
 			"boss_stun":
 				Sfx.play("stomp")
 				camera.shake(2.0)

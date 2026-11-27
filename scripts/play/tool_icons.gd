@@ -29,7 +29,7 @@ static func model_for(id: String) -> VoxelModel:
 
 ## 模型を大きく描くもの（敵は遊ぶ画面でも大きく描く）
 static func _scale_for(id: String) -> float:
-	return EnemyModels.DRAW_SCALE if id in ["slime", "archer", "boar"] else 0.5
+	return PuzzleBoard.model_scale(id)
 
 ## ids のアイコンをまとめて作る（数フレームかかる）。できたら done を呼ぶ。
 static func make(host: Node, ids: Array, done: Callable) -> void:

@@ -9,6 +9,11 @@ extends RefCounted
 ## 坂の上に置くと下へ転がり、磁石は直線の上の鉄球を引き寄せる。低い所の敵に当たると倒す（同じ高さでは倒せない）。
 ## ボス（boss: true）は hp があり、上から当てるたびに減る（鉄球ははね返って手元に戻る）。
 ##
+## 地方3〜5の敵（2026-11-27 の4回目）：狼（wolf。毎ターン主人公へ1マス寄る。離れている向きの大きい方から）・
+## 甲虫（beetle。スライムと同じ道を歩く。殻は (turn + phase) % period == 0 のターンだけ開き、閉じている間の鉄球ははね返る）・
+## 影（shadow。主人公が歩くと同じ向きへ1マス歩く。mirror なら逆の向き。主人公と同じく1段登り3段降りる）。
+## ぬしは当てられると dens（巣）の次のマスへ移る（狼は1ターン休む。影はまねの仕方が逆になる。甲虫は向きを変える）。
+##
 ## 床（layer）：0 は地面（高さは動く床・箱で変わる）、1 は浮き足場（宙に浮いた板。下を歩ける）。主人公・敵・鉄球はどちらかの床にいる。
 
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
@@ -51,13 +56,16 @@ var ropes_held := 0
 var shard_got := false
 var ladders := {}  # "a|b"（マスの組、小さい方が先）-> true
 var items := {}  # Vector2i -> 道具の種類（まだ拾っていないもの）
-## 敵：kind（slime・archer・boar）・cell・layer・alive、slime は path・mode・idx・step、archer は facing・period・phase・rotate、boar は facing
+## 敵：kind（slime・archer・boar・wolf・beetle・shadow）・cell・layer・alive、slime と beetle は path・mode・idx・step、
+## archer は facing・period・phase・rotate、boar は facing、beetle は period・phase、shadow は mirror
 var enemies: Array = []
 var toggles := {}  # 水晶で切りかえたチャンネル -> bool
 var crumbled := {}  # 崩れて穴になったマス
 var crates := {}  # Vector2i -> 積んだ箱の数
 var filled := {}  # 箱を落として埋めた水のマス -> true
 var turn := 0
+## このターンに主人公が歩いた向き（影がまねる。歩かなかったら -1）
+var _hero_step := -1
 var result := Result.PLAYING
 var dead_reason := ""
 ## 直前のターンに起きたこと（描画と効果音に使う）
@@ -88,7 +96,7 @@ static func create(s: StageData) -> PuzzleState:
 		match e["type"]:
 			"slime":
 				later.append(e)
-			"archer", "boar":
+			"archer", "boar", "wolf", "beetle", "shadow":
 				later.append(e)
 			"plate":
 				p._plates[e["cell"]] = e.get("channel", "a")
@@ -144,6 +152,16 @@ static func create(s: StageData) -> PuzzleState:
 					"facing": e.get("dir", 2), "period": e.get("period", 2), "phase": e.get("phase", 0), "rotate": e.get("rotate", 0)})
 			"boar":
 				p.enemies.append({"kind": "boar", "cell": e["cell"], "layer": e.get("layer", 0), "alive": true, "facing": e.get("dir", 1)})
+			"wolf":
+				p.enemies.append({"kind": "wolf", "cell": e["cell"], "layer": e.get("layer", 0), "alive": true})
+			"beetle":
+				var bpath: Array = e["path"]
+				var bidx: int = e.get("start", 0)
+				p.enemies.append({"kind": "beetle", "cell": bpath[bidx], "layer": e.get("layer", 0), "alive": true, "path": bpath,
+					"mode": e.get("mode", "pingpong"), "idx": bidx, "step": 1, "period": e.get("period", 3), "phase": e.get("phase", 0)})
+			"shadow":
+				p.enemies.append({"kind": "shadow", "cell": e["cell"], "layer": e.get("layer", 0), "alive": true,
+					"mirror": e.get("mirror", false)})
 		if e.get("boss", false):
 			var b: Dictionary = p.enemies[-1]
 			b["boss"] = true
@@ -153,6 +171,9 @@ static func create(s: StageData) -> PuzzleState:
 			if e.has("towers"):
 				b["towers"] = e["towers"]  # 塔の射手長：当てられると次の塔へ跳び移る
 				b["tower"] = 0
+			if e.has("dens"):
+				b["dens"] = e["dens"]  # 狼・影のぬし：当てられると次の巣へ移る
+				b["den"] = 0
 	return p
 
 ## 局面の写し（静かな表は共有する）。
@@ -234,6 +255,12 @@ func key() -> PackedInt32Array:
 		elif e["kind"] == "boar":
 			k.append(e["cell"].x * 64 + e["cell"].y)
 			k.append(e["facing"] + e["layer"] * 4 + e.get("stun", 0) * 8 + e.get("hp", 0) * 64)
+		elif e["kind"] == "beetle":
+			k.append(e["cell"].x * 64 + e["cell"].y)
+			k.append(e["idx"] * 4 + e["step"] + 1 + e["layer"] * 2 + ((turn + e["phase"]) % e["period"]) * 1000 + e.get("hp", 0) * 100000)
+		elif e["kind"] == "wolf" or e["kind"] == "shadow":
+			k.append(e["cell"].x * 64 + e["cell"].y)
+			k.append(e["layer"] + int(e.get("mirror", false)) * 2 + e.get("stun", 0) * 4 + e.get("hp", 0) * 16 + e.get("den", 0) * 256)
 		else:
 			k.append(e["facing"] * 100 + (turn + e["phase"]) % e["period"] + e.get("hp", 0) * 1000)
 	return k
@@ -529,6 +556,7 @@ func move(dir: int, _view := -1) -> bool:
 	if result != Result.PLAYING:
 		return false
 	events = []
+	_hero_step = dir
 	var push := _crate_push(dir)
 	if not push.is_empty():
 		_push_crate(dir, push)
@@ -542,6 +570,7 @@ func move(dir: int, _view := -1) -> bool:
 		return true
 	var layer := _move_layer(dir)
 	if layer < 0:
+		_hero_step = -1
 		return false
 	_step_hero(dir, layer)
 	_end_turn()
@@ -636,9 +665,29 @@ func drop(dir: int, _view := -1) -> bool:
 ## 鉄球 b が敵 i に当たった（上から）。ボスは hp が減って、鉄球は手元へはね返る。大イノシシは目を覚まして反対へ走る。
 func _ball_hits(i: int, b: Vector3i) -> void:
 	var e: Dictionary = enemies[i]
+	var hit_cell: Vector2i = e["cell"]
+	if e["kind"] == "beetle" and not beetle_open(i):
+		# 殻を閉じている：鉄球ははね返って手元へ
+		balls.erase(b)
+		balls_held += 1
+		events.append({"t": "shell", "i": i, "cell": e["cell"]})
+		return
 	if e.get("boss", false) and e["hp"] > 1:
 		e["hp"] -= 1
 		e["stun"] = 0
+		if e.has("dens"):
+			var den_from: Vector2i = e["cell"]
+			var den_to: Vector2i = e["dens"][e["den"]]
+			e["den"] = (e["den"] + 1) % e["dens"].size()
+			e["cell"] = den_to
+			e["layer"] = 0
+			events.append({"t": "enemy", "i": i, "from": den_from, "to": den_to, "z0": floor_height(den_from, 0), "z1": floor_height(den_to, 0)})
+		if e["kind"] == "wolf":
+			e["stun"] = 1  # 巣へ跳んだターンは追ってこない
+		elif e["kind"] == "shadow":
+			e["mirror"] = not e["mirror"]
+		elif e["kind"] == "beetle":
+			e["step"] = -e["step"]
 		if e["kind"] == "archer":
 			e["period"] = maxi(1, e["period"] - 1)
 			if e.has("towers"):
@@ -653,7 +702,7 @@ func _ball_hits(i: int, b: Vector3i) -> void:
 			e["facing"] = (e["facing"] + 2) % 4  # 目を覚まして反対へ走り出す
 		balls.erase(b)
 		balls_held += 1
-		events.append({"t": "boss_hit", "i": i, "hp": e["hp"], "cell": e["cell"]})
+		events.append({"t": "boss_hit", "i": i, "hp": e["hp"], "cell": hit_cell})
 		return
 	_kill(i, "ball")
 
@@ -669,6 +718,8 @@ func _move_ball(b: Vector3i, to: Vector2i, kind: String) -> Variant:
 	var e := enemy_at(to, 0)
 	if e >= 0 and hn >= hb:
 		return null
+	if e >= 0 and enemies[e]["kind"] == "beetle" and not beetle_open(e):
+		return null  # 殻に当たって止まる
 	var nb := Vector3i(to.x, to.y, 0)
 	balls[balls.find(b)] = nb
 	events.append({"t": "ball_roll", "kind": kind, "from": from, "to": to, "z0": hb, "z1": hn})
@@ -783,6 +834,7 @@ func ladder(dir: int, _view := -1) -> bool:
 
 ## 名前で行動する（解く道具と操作で使う）。
 func act(action: String, dir: int, view := -1) -> bool:
+	_hero_step = -1
 	match action:
 		"move":
 			return move(dir, view)
@@ -955,10 +1007,14 @@ func _enemies_walk() -> void:
 		var e: Dictionary = enemies[i]
 		if not e["alive"]:
 			continue
-		if e["kind"] == "slime":
+		if e["kind"] == "slime" or e["kind"] == "beetle":
 			_slime_walk(i)
 		elif e["kind"] == "boar":
 			_boar_walk(i)
+		elif e["kind"] == "wolf":
+			_wolf_walk(i)
+		elif e["kind"] == "shadow":
+			_shadow_walk(i)
 		if result != Result.PLAYING:
 			return
 
@@ -1050,6 +1106,75 @@ func _boss_boar_walk(i: int) -> void:
 			_die("touch")
 			return
 
+## 甲虫の殻が開いているか（いまのターン。開いている時だけ鉄球で倒せる）。
+func beetle_open(i: int) -> bool:
+	var e: Dictionary = enemies[i]
+	return e["kind"] != "beetle" or (turn + e["phase"]) % e["period"] == 0
+
+## 狼：主人公へ1マス寄る。横と縦で離れている方から試し、ふさがれていればもう一方（1段まで上り下りできる）。
+func _wolf_walk(i: int) -> void:
+	var e: Dictionary = enemies[i]
+	if e.get("stun", 0) > 0:
+		e["stun"] -= 1
+		return
+	var from: Vector2i = e["cell"]
+	var d := hero - from
+	var dirs: Array = []
+	var dx := Vector2i(signi(d.x), 0)
+	var dy := Vector2i(0, signi(d.y))
+	for v in ([dx, dy] if absi(d.x) >= absi(d.y) else [dy, dx]):
+		if v != Vector2i.ZERO:
+			dirs.append(DIRS.find(v))
+	for dir in dirs:
+		var to: Vector2i = from + DIRS[dir]
+		var layer := _slime_layer(i, to)
+		if layer < 0:
+			continue
+		var z0 := floor_height(from, e["layer"])
+		e["cell"] = to
+		e["layer"] = layer
+		events.append({"t": "enemy", "i": i, "from": from, "to": to, "z0": z0, "z1": floor_height(to, layer)})
+		if to == hero and layer == hero_layer:
+			_die("touch")
+		return
+
+## 影：主人公が歩いたら、同じ向き（mirror なら逆）へ1マス。主人公と同じく1段登り、3段まで降りる。
+func _shadow_walk(i: int) -> void:
+	if _hero_step < 0:
+		return
+	var e: Dictionary = enemies[i]
+	var r := _shadow_to(i, _hero_step)
+	if r.is_empty():
+		return
+	var from: Vector2i = e["cell"]
+	var z0 := floor_height(from, e["layer"])
+	e["cell"] = r[0]
+	e["layer"] = r[1]
+	events.append({"t": "enemy", "i": i, "from": from, "to": r[0], "z0": z0, "z1": floor_height(r[0], r[1])})
+	if r[0] == hero and r[1] == hero_layer:
+		_die("touch")
+
+## 主人公が hero_dir へ歩いたときに影が行くマス（動けなければ今のマス）。敵の動きを見せるのに使う。
+func shadow_step(i: int, hero_dir: int) -> Vector2i:
+	var r := _shadow_to(i, hero_dir)
+	return enemies[i]["cell"] if r.is_empty() else r[0]
+
+## 影の行き先 [マス, layer]。行けなければ []。
+func _shadow_to(i: int, hero_dir: int) -> Array:
+	var e: Dictionary = enemies[i]
+	var dir := (hero_dir + 2) % 4 if e.get("mirror", false) else hero_dir
+	var from: Vector2i = e["cell"]
+	var to: Vector2i = from + DIRS[dir]
+	if not in_bounds(to) or _slopes.has(to):
+		return []
+	var layer := floor_to(to, floor_height(from, e["layer"]), CLIMB, DROP)
+	if layer < 0 or _ball_at(to, layer):
+		return []
+	var other := enemy_at(to, layer)
+	if other >= 0 and other != i:
+		return []
+	return [to, layer]
+
 func _boar_fall(i: int, from: Vector2i, to: Vector2i, z0: int, why: String) -> void:
 	var e: Dictionary = enemies[i]
 	e["cell"] = to
@@ -1062,7 +1187,7 @@ func archer_fires_next(i: int) -> bool:
 	return e["alive"] and e["kind"] == "archer" and (turn + 1 + e["phase"]) % e["period"] == 0
 
 ## 弾の通り道（撃った所の次のマスから、止まったマスまで）と、止まった理由。
-## 弾は射手と同じ高さのものにだけ当たり、低い所は越える。高い崖・木・岩・閉じた門・水晶・鉄球・箱で止まる。鏡で曲がる。
+## 弾は射手と同じ高さのものにだけ当たり、低い所は越える。高い崖・木・岩・閉じた門・水晶・鉄球・箱・閉じた甲虫の殻で止まる。鏡で曲がる。
 func shot_path(i: int) -> Dictionary:
 	var e: Dictionary = enemies[i]
 	var from: Vector2i = e["cell"]
@@ -1097,6 +1222,8 @@ func shot_path(i: int) -> Dictionary:
 		var k := enemy_at_z(c, h)
 		if k >= 0:
 			cells.append(c)
+			if not beetle_open(k):
+				return {"cells": cells, "stop": c, "hit": "shell", "turns": turns}  # 閉じた殻ではね返る
 			return {"cells": cells, "stop": c, "hit": "enemy", "enemy": k, "turns": turns}
 		if _ball_at_z(c, h):
 			return {"cells": cells, "stop": c, "hit": "ball", "turns": turns}

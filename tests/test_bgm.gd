@@ -37,3 +37,18 @@ func test_volume_setting_is_saved():
 	q.load_file(path)
 	assert_eq(q.bgm, 1)
 	DirAccess.remove_absolute(path)
+
+func test_every_track_is_baked_and_loops():
+	# 遊んでいる間に作らないように、どの曲も前もって ogg にしてある（tools/bgm_render.gd）
+	for n in BgmSynth.TRACKS:
+		assert_true(ResourceLoader.exists(Bgm.baked_path(n)), "%s.ogg がある" % n)
+		var s = load(Bgm.baked_path(n))
+		assert_true(s != null and s.loop, "%s は繰り返す" % n)
+
+func test_each_region_has_its_own_track():
+	var seen := {}
+	for r in 5:
+		var t := Bgm.region_track(r)
+		assert_true(BgmSynth.TRACKS.has(t), "地方%d の曲 %s" % [r + 1, t])
+		assert_false(seen.has(t), "地方ごとに違う曲")
+		seen[t] = true

@@ -109,7 +109,7 @@ static func _read_entity(e: Dictionary) -> Dictionary:
 	for key in ["cell"]:
 		if out.has(key):
 			out[key] = _cell(out[key])
-	for key in ["cells", "path", "towers"]:
+	for key in ["cells", "path", "towers", "dens"]:
 		if out.has(key):
 			var list: Array = []
 			for v in out[key]:
@@ -124,7 +124,7 @@ static func _write_entity(e: Dictionary) -> Dictionary:
 	var out := e.duplicate(true)
 	if out.has("cell"):
 		out["cell"] = [out["cell"].x, out["cell"].y]
-	for key in ["cells", "path", "towers"]:
+	for key in ["cells", "path", "towers", "dens"]:
 		if out.has(key):
 			var list: Array = []
 			for v: Vector2i in out[key]:

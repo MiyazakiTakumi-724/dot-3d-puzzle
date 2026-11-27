@@ -415,3 +415,45 @@ static func magnet(on: bool) -> VoxelModel:
 						m.set_voxel(Vector3i(x, y, z), c)
 		_cache[key] = VoxelShade.apply(m)
 	return _cache[key]
+
+## 影（2026-11-27 地方5の敵）：主人公の姿を、濃い紫の暗い色にした写し。目だけ赤く光る。
+## boss（闇の王の影）は頭に金の冠をのせる。
+static func shadow_hero(boss := false) -> VoxelModel:
+	var key := "shadow_hero/%s" % boss
+	if not _cache.has(key):
+		var src := HeroModel.build("", "", "")
+		var m := VoxelModel.new()
+		m.size = src.size + Vector3i(0, 0, 6 if boss else 0)
+		var top := 0
+		var vox := src.voxels()
+		for p: Vector3i in vox:
+			var c: Color = vox[p]
+			var l := c.get_luminance()
+			var dark := Color("1c1430").lerp(Color("5a3f86"), clampf(l * 1.3, 0.0, 1.0))
+			m.set_voxel(p, dark)
+			top = maxi(top, p.z)
+		# 目：顔の前（y の大きい側）の、上から8段目あたりで一番前のボクセルを赤く
+		var eye_z := top - 9
+		var front := {}
+		for p: Vector3i in vox:
+			if p.z == eye_z or p.z == eye_z - 1:
+				var k := Vector2i(p.x, p.z)
+				if not front.has(k) or p.y > front[k].y:
+					front[k] = p
+		var cx := src.size.x / 2
+		for k: Vector2i in front:
+			if absi(k.x - cx) >= 2 and absi(k.x - cx) <= 4:
+				m.set_voxel(front[k], Color("ff4a5a"))
+		if boss:
+			var cy := src.size.y / 2
+			for y in range(cy - 6, cy + 6):
+				for x in range(cx - 6, cx + 6):
+					var d := Vector2(x - cx + 0.5, y - cy + 0.5).length()
+					if d <= 5.5 and d > 3.5:
+						m.set_voxel(Vector3i(x, y, top + 1), Color("c9962e"))
+						m.set_voxel(Vector3i(x, y, top + 2), Color("f2c14e"))
+						if (x + y) % 3 == 0:
+							m.set_voxel(Vector3i(x, y, top + 3), Color("ffd23f"))
+							m.set_voxel(Vector3i(x, y, top + 4), Color("fff0a0"))
+		_cache[key] = m
+	return _cache[key]

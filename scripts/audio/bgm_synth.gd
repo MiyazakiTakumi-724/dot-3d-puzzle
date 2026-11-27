@@ -8,7 +8,8 @@ extends RefCounted
 const RATE := 22050
 const VERSION := 1
 const BARS := 16
-const SCALES := {"major": [0, 2, 4, 5, 7, 9, 11], "minor": [0, 2, 3, 5, 7, 8, 10]}
+const SCALES := {"major": [0, 2, 4, 5, 7, 9, 11], "minor": [0, 2, 3, 5, 7, 8, 10],
+	"dorian": [0, 2, 3, 5, 7, 9, 10], "phrygian": [0, 1, 3, 5, 7, 8, 10], "harmonic": [0, 2, 3, 5, 7, 8, 11]}
 const PULSE := 0
 const TRI := 1
 const SINE := 2
@@ -33,6 +34,27 @@ const TRACKS := {
 		"prog_a": [0, 5, 6, 0], "prog_b": [3, 6, 5, 4],
 		"lead": {"wave": PULSE, "duty": 0.125, "vol": 0.09, "oct": 0, "rest": 0.12},
 		"bass": "drive", "pad": 0.02, "arp": 0, "arp_vol": 0.0, "drums": "drive"},
+	# 2026-11-27 の4回目：地方3〜5・最後のぬし・終わり
+	"mist": {"name": "霧の森", "bpm": 84, "root": 62, "scale": "dorian", "seed": 71,
+		"prog_a": [0, 3, 6, 0], "prog_b": [5, 3, 4, 6],
+		"lead": {"wave": SINE, "duty": 0.5, "vol": 0.22, "oct": 1, "rest": 0.4},
+		"bass": "whole", "pad": 0.045, "arp": 8, "arp_vol": 0.04, "drums": "light"},
+	"lava": {"name": "溶岩の谷", "bpm": 116, "root": 64, "scale": "phrygian", "seed": 89,
+		"prog_a": [0, 1, 0, 6], "prog_b": [5, 6, 1, 0],
+		"lead": {"wave": PULSE, "duty": 0.25, "vol": 0.09, "oct": 0, "rest": 0.2},
+		"bass": "drive", "pad": 0.02, "arp": 16, "arp_vol": 0.025, "drums": "beat"},
+	"tower": {"name": "闇の塔", "bpm": 72, "root": 60, "scale": "harmonic", "seed": 97,
+		"prog_a": [0, 5, 3, 4], "prog_b": [5, 1, 4, 4],
+		"lead": {"wave": TRI, "duty": 0.5, "vol": 0.2, "oct": 1, "rest": 0.3},
+		"bass": "walk", "pad": 0.045, "arp": 8, "arp_vol": 0.035, "drums": "light"},
+	"last": {"name": "闇の王の影", "bpm": 150, "root": 62, "scale": "harmonic", "seed": 101,
+		"prog_a": [0, 5, 4, 0], "prog_b": [3, 1, 4, 4],
+		"lead": {"wave": PULSE, "duty": 0.125, "vol": 0.09, "oct": 0, "rest": 0.1},
+		"bass": "drive", "pad": 0.025, "arp": 16, "arp_vol": 0.025, "drums": "drive"},
+	"ending": {"name": "灯りのあと", "bpm": 80, "root": 65, "scale": "major", "seed": 113,
+		"prog_a": [0, 4, 5, 3], "prog_b": [3, 4, 2, 5],
+		"lead": {"wave": TRI, "duty": 0.5, "vol": 0.21, "oct": 1, "rest": 0.3},
+		"bass": "whole", "pad": 0.04, "arp": 8, "arp_vol": 0.04, "drums": "none"},
 }
 
 static var _noise := PackedFloat32Array()

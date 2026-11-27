@@ -313,10 +313,7 @@ func _show_entry(id: String) -> void:
 	if model == null:
 		return
 	s.set_model(model)
-	if ["slime", "archer", "boar"].has(id):
-		s.voxel_scale = EnemyModels.DRAW_SCALE
-	elif id.begins_with("boss_"):
-		s.voxel_scale = EnemyModels.DRAW_SCALE * PuzzleBoard.BOSS_SCALE
+	s.voxel_scale = PuzzleBoard.model_scale(id)
 	s.outline_color = PuzzleBoard.OUTLINE
 	s.always_redraw = true
 	s.world_pos = Vector2.ZERO
@@ -348,10 +345,10 @@ static func codex_model(id: String) -> VoxelModel:
 			return PuzzleProps.mirror("/")
 		"crate":
 			return PuzzleProps.crate()
-		"slime", "archer", "boar":
-			return EnemyModels.model(PuzzleBoard.enemy_kind(id))
-		"boss_boar", "boss_archer":
-			return EnemyModels.model(PuzzleBoard.enemy_kind(id.trim_prefix("boss_")))
+		"slime", "archer", "boar", "wolf", "beetle", "shadow":
+			return PuzzleBoard.enemy_model(id)
+		"boss_boar", "boss_archer", "boss_wolf", "boss_beetle", "boss_shadow":
+			return PuzzleBoard.enemy_model(id.trim_prefix("boss_"), true)
 		"slope":
 			return PuzzleProps.slope()
 		"magnet":

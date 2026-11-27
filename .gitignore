@@ -5,6 +5,8 @@ build/
 
 # フォントは読み込みの設定（ぼかさない）を共有するので入れる
 !fonts/*.import
+# BGM は繰り返す設定（loop=true）を共有するので入れる
+!audio/bgm/*.import
 
 
 # 地図のプレビュー
