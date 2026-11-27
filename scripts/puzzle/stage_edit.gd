@@ -24,6 +24,23 @@ const TOOLS := {
 	"ladder": ["はしご", "ladder"], "rope": ["縄", "rope"], "spare": ["予備の鉄球", "spare"],
 	"erase": ["消す", ""],
 }
+## 作る画面の左のタブ（2026-11-27 の4回目の直し。ユーザーの指示）：[名前, タブのアイコンにする道具, 道具]。
+## 消す はタブに入れず、いつも下に出す。
+const GROUPS := [
+	["地面", "ground", ["ground", "void", "water", "ice", "slope", "crumble", "tree", "rock"]],
+	["ギミック", "plate", ["plate", "crystal", "gate", "lift", "magnet", "teleport", "spring", "platform", "mirror", "crate"]],
+	["敵", "slime", ["slime", "archer", "boar"]],
+	["道具", "rope", ["ladder", "rope", "spare"]],
+	["主人公と旗", "hero", ["hero", "flag"]],
+]
+
+## 道具が入っているタブの番号（消す・ないものは -1）。
+static func group_of(tool_id: String) -> int:
+	for i in GROUPS.size():
+		if GROUPS[i][2].has(tool_id):
+			return i
+	return -1
+
 ## 名前（選んだ物の窓に出す）
 const NAMES := {"slime": "スライム", "archer": "射手", "boar": "イノシシ", "plate": "押し板", "crystal": "水晶",
 	"gate": "門", "lift": "動く床", "magnet": "磁石", "mirror": "鏡", "slope": "坂", "teleport": "ワープ床",

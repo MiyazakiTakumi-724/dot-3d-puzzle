@@ -94,9 +94,9 @@ static func build(held: String, armor: String, pose := "") -> VoxelModel:
 static func warm(helds: Array, armor: String) -> void:
 	for h: String in helds:
 		for pose in ["", "step_l", "step_r"] + item_poses(h):
-			build(h, armor, pose).textures()
+			build(h, armor, pose).atlas()
 	for pose in ITEMLESS_POSES:
-		build("", armor, pose).textures()
+		build("", armor, pose).atlas()
 
 ## 持つ物ごとの動きの姿。
 static func item_poses(held: String) -> Array:

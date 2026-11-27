@@ -29,6 +29,17 @@ var selected := -1
 var _root: Control
 var _tool_box: VBoxContainer
 var _tool_buttons := {}
+## 左のタブ（StageEdit.GROUPS の番号）と、その名前・ボタン
+var group := 0
+var _group_label: Label
+var _group_buttons: Array = []
+var _erase_button: Button
+## カーソルのそばに出す、いま使う道具のアイコン
+var _cursor_icon: TextureRect
+## いまカーソルが指しているマス（箱庭の上でなければ NO_CELL）
+var hover := PuzzleState.NO_CELL
+## 左の帯の幅
+const LEFT_W := 80
 var _status: Label
 var _help: Label
 var _try_button: Button
@@ -100,7 +111,7 @@ func _panel_style() -> StyleBoxFlat:
 
 func _build() -> void:
 	_bar(Vector2(0, 0), Vector2(320, 16))
-	_bar(Vector2(0, 16), Vector2(68, 139))
+	_bar(Vector2(0, 16), Vector2(LEFT_W, 139))
 	_bar(Vector2(0, 155), Vector2(320, 25))
 	# 上：設定・いまの様子・ためす・保存・もどる
 	_button("設定", Vector2(2, 1), 34, func(): open_settings())
@@ -109,20 +120,100 @@ func _build() -> void:
 	_try_button = _button("ためす", Vector2(196, 1), 36, func(): _try())
 	_save_button = _button("保存", Vector2(236, 1), 36, func(): _save())
 	_button("もどる", Vector2(276, 1), 40, func(): closed.emit())
-	# 左：道具
+	# 左：道具（上のタブで 地面・ギミック・敵・道具・主人公と旗 に分ける。2026-11-27 の4回目の直し）
+	for i in StageEdit.GROUPS.size():
+		var g: Array = StageEdit.GROUPS[i]
+		var tb := _icon_button(g[1], Vector2(i * 16, 17), func(): _set_group(i))
+		tb.tooltip_text = g[0]
+		tb.mouse_entered.connect(func(): _group_label.text = g[0])
+		tb.mouse_exited.connect(func(): _group_label.text = StageEdit.GROUPS[group][0])
+		_group_buttons.append(tb)
+	_group_label = _label(Vector2(4, 34), LEFT_W - 8, "", GOLD)
 	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(2, 18)
-	scroll.size = Vector2(64, 135)
+	scroll.position = Vector2(2, 47)
+	scroll.size = Vector2(LEFT_W - 4, 90)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_root.add_child(scroll)
 	_tool_box = VBoxContainer.new()
 	_tool_box.add_theme_constant_override("separation", 1)
 	scroll.add_child(_tool_box)
+	_erase_button = _tool_row("erase", _root)
+	_erase_button.position = Vector2(2, 138)
+	_cursor_icon = TextureRect.new()
+	_cursor_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cursor_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cursor_icon.stretch_mode = TextureRect.STRETCH_SCALE
+	_cursor_icon.size = Vector2(14, 14)
+	_cursor_icon.visible = false
+	add_child(_cursor_icon)
 	# 下：操作の案内（2行）
 	_help = _label(Vector2(4, 156), 312, "", DIM)
 	_build_inspector()
 	_build_settings()
 	_build_warning()
+
+## アイコンだけのボタン（タブ）。
+func _icon_button(id: String, pos: Vector2, on_press: Callable) -> Button:
+	var b := Button.new()
+	UiText.style_button(b)
+	b.focus_mode = Control.FOCUS_NONE
+	b.position = pos
+	b.custom_minimum_size = Vector2(16, 16)
+	b.size = Vector2(16, 16)
+	b.pressed.connect(func(): Sfx.play("ui_click"); on_press.call())
+	_root.add_child(b)
+	_add_icon(b, id, Vector2(1, 1))
+	return b
+
+## 道具の行（アイコンと名前）。
+func _tool_row(t: String, parent: Control) -> Button:
+	var b := _button(StageEdit.TOOLS[t][0], Vector2.ZERO, LEFT_W - 12, func(): tool = t; _refresh(), parent)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size.y = 16
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var box: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+		box.content_margin_left = 18
+		b.add_theme_stylebox_override(st, box)
+	_add_icon(b, t, Vector2(2, 1))
+	_tool_buttons[t] = b
+	return b
+
+## ボタンの上に置くアイコン（ゲームの座標で14×14。本当の画面の1pxで描く）。
+func _add_icon(b: Button, id: String, at: Vector2) -> void:
+	var r := TextureRect.new()
+	r.name = "Icon"
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.position = at
+	r.size = Vector2(14, 14)
+	r.set_meta("icon_id", id)
+	r.texture = ToolIcons.icon(id)
+	b.add_child(r)
+
+## ボタンにアイコンを付ける（できていなければ、できたあとにもう一度呼ぶ）。
+func _set_icons() -> void:
+	for b in _group_buttons + _tool_buttons.values():
+		if is_instance_valid(b) and b.has_node("Icon"):
+			var r: TextureRect = b.get_node("Icon")
+			r.texture = ToolIcons.icon(r.get_meta("icon_id"))
+
+func _set_group(i: int) -> void:
+	group = i
+	_fill_tools()
+	_refresh()
+
+## いまのタブの道具を並べる。
+func _fill_tools() -> void:
+	_clear(_tool_box)
+	for t in _tool_buttons.keys():
+		if t != "erase":
+			_tool_buttons.erase(t)
+	var avail := StageEdit.tools_for(func(k): return progress.has_seen(k))
+	for t in StageEdit.GROUPS[group][2]:
+		if avail.has(t):
+			_tool_row(t, _tool_box)
+	_set_icons()
 
 # ---- 選んだ物の窓（右） ----
 
@@ -342,19 +433,27 @@ func open_edit(e: StageEdit, id := "") -> void:
 	_settings.visible = false
 	_warning.visible = false
 	_name_edit.text = e.d.get("name", "")
-	_clear(_tool_box)
-	_tool_buttons.clear()
-	for t in StageEdit.tools_for(func(k): return progress.has_seen(k)):
-		var b := _button(StageEdit.TOOLS[t][0], Vector2.ZERO, 60, func(): tool = t; _refresh(), _tool_box)
-		_tool_buttons[t] = b
+	if tool != "erase" and StageEdit.group_of(tool) >= 0:
+		group = StageEdit.group_of(tool)
+	_fill_tools()
 	if not _tool_buttons.has(tool):
 		tool = "ground"
+		group = 0
+		_fill_tools()
+	var ids: Array = ["erase"]
+	for g in StageEdit.GROUPS:
+		ids.append(g[1])
+		ids.append_array(g[2])
+	ToolIcons.make(self, ids, _set_icons)
 	_apply_to_board()
 	_refresh()
 
 func _refresh() -> void:
 	for t in _tool_buttons:
 		_tool_buttons[t].modulate = GOLD if t == tool else Color.WHITE
+	for i in _group_buttons.size():
+		_group_buttons[i].modulate = GOLD if i == group else Color(0.75, 0.78, 0.85)
+	_group_label.text = StageEdit.GROUPS[group][0]
 	_size_label.text = "%d×%d" % [edit.size(), edit.size()]
 	_par_label.text = str(int(edit.d["par"]))
 	_goal_button.modulate = GOLD if edit.d["objectives"].has("goal") else Color(0.6, 0.6, 0.65)
@@ -381,7 +480,7 @@ func _refresh() -> void:
 		"link":
 			_help.text = "門・動く床・磁石をクリックでつなぐ（もう一度で外す）\nダブルクリック・Enter 決める"
 		_:
-			_help.text = "クリック 置く　右クリック 消す（何もなければ1段低く）\nダブルクリック 敵の動き・つなぎ先を決める　右ドラッグ 回す"
+			_help.text = _hover_text() + "\nダブルクリック 敵の動き・つなぎ先を決める　右ドラッグ 回す"
 	_refresh_inspector()
 	_show_selection()
 
@@ -524,13 +623,44 @@ func escape() -> bool:
 		return true
 	return false
 
+## 下の帯の1行目：いま指しているマスと、クリックで何をするか。
+func _hover_text() -> String:
+	var name: String = StageEdit.TOOLS[tool][0]
+	if edit == null or not edit.in_bounds(hover):
+		return "「%s」を選んでいる　クリック 置く　右クリック 消す" % name
+	var where := "（%d, %d）高さ %d" % [hover.x + 1, hover.y + 1, edit.height(hover)]
+	if tool == "erase":
+		return where + "　クリック ここを消す（何もなければ1段低く）"
+	return where + "　クリック「%s」を置く　右クリック 消す" % name
+
+func _process(_delta: float) -> void:
+	if not visible or board == null or board.state == null or edit == null:
+		return
+	var at := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
+	var c := PuzzleState.NO_CELL
+	if not over_ui(at):
+		c = board.cell_under(board.get_local_mouse_position())
+		if not edit.in_bounds(c):
+			c = PuzzleState.NO_CELL
+	board.hover_cell = c
+	board.hover_color = Color("ff6a5a") if tool == "erase" and selected < 0 else (GOLD if selected >= 0 else Color.WHITE)
+	var tex := ToolIcons.icon(tool)
+	_cursor_icon.visible = c != PuzzleState.NO_CELL and selected < 0 and tex != null
+	if _cursor_icon.visible:
+		_cursor_icon.texture = tex
+		_cursor_icon.position = at + Vector2(5, 4)
+	if c != hover:
+		hover = c
+		if selected < 0:
+			_help.text = _hover_text() + "\nダブルクリック 敵の動き・つなぎ先を決める　右ドラッグ 回す"
+
 ## 道具や帯や窓の上をクリックしたか（箱庭へのクリックにしない）。
 func over_ui(p: Vector2) -> bool:
 	if _settings.visible or _warning.visible:
 		return true
 	if _inspector.visible and _inspector.get_global_rect().has_point(p):
 		return true
-	return p.y < 16 or p.y >= 155 or p.x < 68
+	return p.y < 16 or p.y >= 155 or p.x < LEFT_W
 
 ## 名前を打っている間は、キーを箱庭の操作にしない。
 func typing() -> bool:

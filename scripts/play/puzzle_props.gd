@@ -369,6 +369,11 @@ static func tile(kind: String) -> VoxelModel:
 							c = Color("ffd27a")
 						if kind == "crumble" and (absi(x - y) == 2 or absi(x + y - 27) == 5 and x > 8):
 							c = Color("3a2a20")
+					# 穴（作る画面のアイコン）：真ん中をくりぬいて、底を暗く
+					if kind == "hole" and x >= 5 and x <= 22 and y >= 5 and y <= 22:
+						if z >= 3:
+							continue
+						c = Color("120e16")
 					m.set_voxel(Vector3i(x, y, z), c)
 		_cache[key] = VoxelShade.apply(m)
 	return _cache[key]

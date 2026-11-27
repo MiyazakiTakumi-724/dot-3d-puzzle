@@ -7,8 +7,11 @@ var size: Vector3i:
 		size = v
 		_voxels.clear()
 		_textures = []
+		_atlas = null
 var _voxels: Dictionary = {}  # Vector3i -> Color
 var _textures: Array[ImageTexture] = []
+## 輪切りを縦に並べた1枚のテクスチャ（atlas）。2026-11-27 パズルで足した
+var _atlas: ImageTexture
 ## 輪切りの画像から直接作ったとき（地形の柱など。ボクセルを1つずつ置くより何倍も速い）の画像
 var _images: Array[Image] = []
 
@@ -23,11 +26,13 @@ func set_voxel(p: Vector3i, c: Color) -> void:
 	if p.x >= 0 and p.y >= 0 and p.z >= 0 and p.x < size.x and p.y < size.y and p.z < size.z:
 		_voxels[p] = c
 		_textures = []  # 使い回している側の配列は空にしない（新しい配列にする）
+		_atlas = null
 
 ## そのボクセルを消す。
 func remove_voxel(p: Vector3i) -> void:
 	if _voxels.erase(p):
 		_textures = []
+		_atlas = null
 
 ## 置いてあるボクセル（位置 → 色）。読むだけに使う。
 func voxels() -> Dictionary:
@@ -53,6 +58,7 @@ func move_box(from: Vector3i, to: Vector3i, offset: Vector3i) -> void:
 	for q: Vector3i in moved:
 		set_voxel(q, moved[q])
 	_textures = []
+	_atlas = null
 
 ## そのボクセルの色。何もなければ透明。
 func get_voxel(p: Vector3i) -> Color:
@@ -68,6 +74,18 @@ func textures() -> Array[ImageTexture]:
 		for img in slices():
 			_textures.append(ImageTexture.create_from_image(img))
 	return _textures
+
+## 輪切りを下から順に縦に並べた1枚のテクスチャ（間に1pxのすき間。i 枚目は y = i × (size.y + 1)）。
+## 1枚にまとめると、StackSprite が輪切りを描くときにまとめて送れて、描く回数（ドローコール）がとても減る。2026-11-27 パズルで足した
+func atlas() -> ImageTexture:
+	if _atlas == null:
+		var sl := slices()
+		var img := Image.create(maxi(1, size.x), maxi(1, size.z * (size.y + 1)), false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		for z in sl.size():
+			img.blit_rect(sl[z], Rect2i(0, 0, size.x, size.y), Vector2i(0, z * (size.y + 1)))
+		_atlas = ImageTexture.create_from_image(img)
+	return _atlas
 
 func slices() -> Array[Image]:
 	if not _images.is_empty():

@@ -461,6 +461,10 @@ func _apply_args() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--screenshot="):
 			_shot_path = a.trim_prefix("--screenshot=")
+		elif a.begins_with("--mouse="):
+			# マウスをゲームの座標のその点へ動かす（作る画面で指しているマスを写す）
+			var xy := a.trim_prefix("--mouse=").split(",")
+			get_viewport().warp_mouse(Vector2(float(xy[0]), float(xy[1])) * StackCamera.PIXEL_SCALE)
 		elif a == "--unlock":
 			for id in stage_ids:
 				progress.best[id] = 99
@@ -472,7 +476,7 @@ func _apply_args() -> void:
 			if menus.visible:
 				menus.open(menus.page)
 		elif a.begins_with("--edit"):
-			# 作る画面（=settings 設定の窓、=link 押し板のつなぎ先、=warn 注意の窓。ないときはスライムの道を作っている所）
+			# 作る画面（=settings 設定の窓、=link 押し板のつなぎ先、=warn 注意の窓、=hover 指しているマス。ないときはスライムの道を作っている所）
 			var what := a.trim_prefix("--edit").trim_prefix("=")
 			for id in Codex.ENTRIES:
 				progress.seen[id] = true
@@ -494,6 +498,13 @@ func _apply_args() -> void:
 						editor.click_cell(Vector2i(1, 5), true)
 						editor.click_cell(Vector2i(4, 5))
 						editor.click_cell(Vector2i(4, 1))
+				"hover":
+					# 指しているマスを見せる（--mouse と使う）。ギミックのタブで水晶を選んでいる
+					editor.tool = "tree"
+					editor.click_cell(Vector2i(4, 2))
+					editor._set_group(1)
+					editor.tool = "crystal"
+					editor._refresh()
 				_:
 					editor.tool = "slime"
 					editor.click_cell(Vector2i(4, 4))

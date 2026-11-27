@@ -67,7 +67,7 @@ func sync() -> void:
 	_sprite.turn = source.turn
 	_sprite.voxel_scale = source.voxel_scale
 	_sprite.layer_px = source.layer_px
-	_sprite._layers = source._layers
+	_sprite.copy_layers(source)
 	_sprite.refresh()
 	# 板より後に描く（板の上に線が見えるように）
 	var ph := board.platform_height_at(source.world_pos)

@@ -50,6 +50,7 @@ func _draw() -> void:
 		return
 	var st := board.state
 	_draw_marks(st)
+	_draw_hover(st)
 	_draw_aim(st)
 	_draw_hero_mark(st)
 	var walkers: Array = []
@@ -97,6 +98,25 @@ func _draw_marks(st: PuzzleState) -> void:
 		poly.append(poly[0])
 		draw_polyline(poly, Color(0, 0, 0, 0.6), 2.0)
 		draw_polyline(poly, Color("ffd23f"), 1.0)
+
+## 作る画面でカーソルが指しているマス：上の面を薄く塗り、ふちを線で囲む。がけの横の線で高さも見せる。
+func _draw_hover(st: PuzzleState) -> void:
+	var c := board.hover_cell
+	if not st.in_bounds(c):
+		return
+	var h := float(maxi(st.height(c), st.platform_height(c)))
+	var col := board.hover_color
+	var poly := _cell_poly(c, h + 0.02, 1.0)
+	draw_colored_polygon(poly, Color(col.r, col.g, col.b, 0.22))
+	# 下の地面までの縦の線（高い所を指しているのが分かるように）
+	if h > 0.0:
+		var low := _cell_poly(c, 0.0, 1.0)
+		for k in poly.size():
+			draw_line(low[k], poly[k], Color(col.r, col.g, col.b, 0.35), 1.0)
+	var ring := poly.duplicate()
+	ring.append(ring[0])
+	draw_polyline(ring, Color(0, 0, 0, 0.7), 2.0)
+	draw_polyline(ring, col, 1.0)
 
 ## 主人公の頭の上の小さな印（崖や木の裏にいても、どこにいるか分かるように）。
 func _draw_hero_mark(_st: PuzzleState) -> void:

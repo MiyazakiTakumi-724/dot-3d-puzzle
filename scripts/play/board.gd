@@ -29,6 +29,9 @@ var demo := false
 var spin := true
 ## 枠で囲んで見せるマス（作る画面で選んだ物）
 var marks: Array = []
+## 作る画面でカーソルが指しているマス（なければ NO_CELL）と、その枠の色
+var hover_cell := PuzzleState.NO_CELL
+var hover_color := Color.WHITE
 
 var _terrain_root: Node2D
 var _props_root: Node2D
@@ -80,6 +83,7 @@ func setup(cam: StackCamera, s: StageData) -> void:
 	camera = cam
 	_overlay.camera = cam
 	stage = s
+	hover_cell = PuzzleState.NO_CELL
 	restart()
 
 ## はじめから。
@@ -683,12 +687,49 @@ func click_action(c: Vector2i) -> Array:
 		return ["ladder", dir]
 	return ["move", dir]
 
+## 画面の点に見えているマス（2026-11-27 の4回目の直し）。手前から奥へ（高い所から低い所へ）1pxずつたどり、
+## 地面の柱（上の面と、がけの横の面）・木や岩・主人公や敵の体のうち、はじめに当たった物のマスを返す。
+## 前は上の面しか見なかったので、がけの横や木・敵の体を指すと、その奥のマスになっていた（カーソルとずれて見えた）。
 func cell_under(screen: Vector2) -> Vector2i:
 	var m := _pick_map if _pick_map != null else map
 	if m == null:
 		return PuzzleState.NO_CELL
-	var w := camera.pick_ground(screen, m, MAX_H)
-	return HeightMap.world_to_cell(w) - OFFSET
+	var tall := _tall_things()
+	var z := float((MAX_H + 4) * StackSprite.LEVEL_PX)
+	while z >= -PICK_BELOW:
+		var w := camera.screen_to_world(screen, z)
+		var mc := HeightMap.world_to_cell(w)
+		if m.in_bounds(mc) and not m.is_void(mc):
+			var top := float(m.get_height(mc) * StackSprite.LEVEL_PX)
+			if z <= top:
+				return mc - OFFSET
+			var t = tall.get(mc - OFFSET)
+			if t != null and z <= top + t.x and w.distance_to(HeightMap.cell_center(mc)) <= t.y:
+				return mc - OFFSET
+		z -= 1.0
+	return HeightMap.world_to_cell(camera.screen_to_world(screen, 0)) - OFFSET
+
+## 島のふちの柱は地面より下へ伸びて見えるので、そこまでたどる（px）
+const PICK_BELOW := 20.0
+
+## 地面より上に立つ物のマス → (高さ px, 半径 px)。木・岩と、主人公・敵の体。
+func _tall_things() -> Dictionary:
+	var d := {}
+	for c in stage.objects:
+		match stage.objects[c]:
+			"T":
+				d[c] = Vector2(16, 9)
+			"R":
+				d[c] = Vector2(7, 7)
+	if is_instance_valid(_hero) and _hero.visible:
+		d[state.hero] = _body(_hero)
+	for i in state.enemies.size():
+		if state.enemies[i]["alive"] and i < _enemy_sprites.size() and is_instance_valid(_enemy_sprites[i]):
+			d[state.enemies[i]["cell"]] = _body(_enemy_sprites[i])
+	return d
+
+func _body(s: StackSprite) -> Vector2:
+	return Vector2(s.layer_count() * s.layer_step() * 0.9, maxf(5.0, s._slice.x * s.voxel_scale * 0.4))
 
 ## 画面の点の下にいる敵の番号（体の真ん中から10px以内で一番近いもの）。
 func enemy_under(screen: Vector2) -> int:

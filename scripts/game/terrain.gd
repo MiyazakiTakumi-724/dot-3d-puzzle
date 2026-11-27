@@ -397,7 +397,7 @@ static func is_cached(key: String) -> bool:
 static func warm(keys: Array[String], budget_ms: float) -> void:
 	var start := Time.get_ticks_usec()
 	while not keys.is_empty() and (Time.get_ticks_usec() - start) < budget_ms * 1000.0:
-		_cached(keys.pop_back()).textures()
+		_cached(keys.pop_back()).atlas()
 
 ## 暗いグラデーションの背景を一番奥に置く（島が浮いて見えるように）。
 static func add_background(parent: Node) -> void:

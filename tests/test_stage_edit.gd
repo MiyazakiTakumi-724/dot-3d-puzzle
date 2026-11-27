@@ -175,3 +175,17 @@ func test_unfinished_teleport_does_not_break_the_board():
 	var p := PuzzleState.create(e.stage())
 	assert_not_null(p)
 	assert_true(p.act("move", 1), "歩ける")
+
+func test_tool_groups_cover_every_tool_once() -> void:
+	# 作る画面の左のタブ（地面・ギミック・敵・道具・主人公と旗）。消す は下にいつも出す
+	var seen := {}
+	for g in StageEdit.GROUPS:
+		assert_true(StageEdit.TOOLS.has(g[1]), "タブのアイコン %s" % g[1])
+		for t in g[2]:
+			assert_false(seen.has(t), "%s が2つのタブにある" % t)
+			seen[t] = true
+	for t in StageEdit.TOOLS:
+		if t != "erase":
+			assert_true(seen.has(t), "%s がどのタブにもない" % t)
+	assert_eq(StageEdit.group_of("slime"), 2)
+	assert_eq(StageEdit.group_of("erase"), -1)

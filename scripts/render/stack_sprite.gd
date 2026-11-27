@@ -19,6 +19,10 @@ var sort_by_cell := false
 var sort_map: HeightMap
 var sort_radius := 5.0
 var _layers: Array[ImageTexture] = []
+## 輪切りをまとめた1枚（VoxelModel.atlas）と、1枚の大きさ・枚数。あれば _layers の代わりに使う（描く回数が減る。2026-11-27 パズルで足した）
+var _atlas: Texture2D
+var _slice := Vector2.ZERO
+var _count := 0
 ## 輪切り1枚（ボクセル1つ）の大きさ（ゲームの座標のpx）。細かく描く物（主人公）は 1 / StackCamera.PIXEL_SCALE にして、
 ## ボクセル1つを本当の画面の1pxで描く。
 var voxel_scale := 1.0
@@ -74,8 +78,30 @@ func _sort_map() -> HeightMap:
 	return sort_map
 
 func set_model(m: VoxelModel) -> void:
-	_layers = m.textures()
+	_atlas = m.atlas()
+	_slice = Vector2(m.size.x, m.size.y)
+	_count = m.size.z
+	_layers = []
 	queue_redraw()
+
+## 輪切りの枚数。
+func layer_count() -> int:
+	return _count if _atlas != null else _layers.size()
+
+## 別の StackSprite と同じ輪切りを使う（浮き足場の下に線で見せるときなど）。
+func copy_layers(other: StackSprite) -> void:
+	_atlas = other._atlas
+	_slice = other._slice
+	_count = other._count
+	_layers = other._layers
+
+## i 枚目の輪切りを、いまの変形で真ん中に描く。
+func _draw_slice(i: int, col := Color.WHITE) -> void:
+	if _atlas != null:
+		draw_texture_rect_region(_atlas, Rect2(-_slice * 0.5, _slice), Rect2(0, i * (_slice.y + 1.0), _slice.x, _slice.y), col)
+	else:
+		var t := _layers[i]
+		draw_texture(t, -t.get_size() * 0.5, col)
 
 func _process(_delta: float) -> void:
 	refresh()
@@ -109,9 +135,9 @@ func _on_screen() -> bool:
 	if view_extent != 1.0:
 		var e := view_extent
 		return position.x > 160.0 - 160.0 * e - m and position.x < 160.0 + 160.0 * e + m \
-			and position.y + m > 90.0 - 90.0 * e and position.y - _layers.size() * layer_step() - m < 90.0 + 90.0 * e
+			and position.y + m > 90.0 - 90.0 * e and position.y - layer_count() * layer_step() - m < 90.0 + 90.0 * e
 	return position.x > -m and position.x < 320.0 + m \
-		and position.y + m > 0.0 and position.y - _layers.size() * layer_step() - m < 180.0
+		and position.y + m > 0.0 and position.y - layer_count() * layer_step() - m < 180.0
 
 ## 足元の影。横長の楕円（ドット絵らしく、少ない色の半透明の黒）。
 ## 2026-11-26：日の向き（ShadowMap.SUN）の逆へのびる、青みのある長い影も重ねる（地面の木や崖の影と同じ向き）。
@@ -136,10 +162,10 @@ func _draw() -> void:
 	_draw_shadow()
 	if shade_on:
 		# 地面の柱：上の面までの輪切り → 上の面の模様と影 → ふちの線 → 上の面の上に立つもの（花）→ 草の葉
-		_draw_layers(turn - camera.angle, 0, mini(shade_layer + 1, _layers.size()))
+		_draw_layers(turn - camera.angle, 0, mini(shade_layer + 1, layer_count()))
 		_draw_shade()
 		_draw_rim()
-		_draw_layers(turn - camera.angle, shade_layer + 1, _layers.size())
+		_draw_layers(turn - camera.angle, shade_layer + 1, layer_count())
 		_draw_tufts()
 	else:
 		_draw_stack(turn - camera.angle)
@@ -150,9 +176,8 @@ func _draw() -> void:
 func _draw_layers(rot: float, from: int, to: int) -> void:
 	var s := Vector2.ONE * voxel_scale
 	for i in range(from, to):
-		var t := _layers[i]
 		draw_set_transform(_layer_pos(i, 0, 1.0), rot, s)
-		draw_texture(t, -t.get_size() * 0.5)
+		_draw_slice(i)
 
 ## 草の葉を線で描く（本当の画面の1pxの線）。根もとはワールドに付いて回り、葉は画面の上へ立つ（shadow.gdshader の頂点）。
 func _draw_tufts() -> void:
@@ -170,15 +195,13 @@ func _draw_stack(rot: float, skip := 0, stretch := 1.0, offset := Vector2.ZERO) 
 	var s := Vector2.ONE * voxel_scale
 	if outline_color.a > 0.0:
 		var d := 1.0 / StackCamera.PIXEL_SCALE
-		for i in range(skip, _layers.size()):
-			var t := _layers[i]
+		for i in range(skip, layer_count()):
 			for off in [Vector2(-d, 0), Vector2(d, 0), Vector2(0, -d), Vector2(0, d)]:
 				draw_set_transform(_layer_pos(i, skip, stretch) + offset + off, rot, s)
-				draw_texture(t, -t.get_size() * 0.5, outline_color)
-	for i in range(skip, _layers.size()):
-		var t := _layers[i]
+				_draw_slice(i, outline_color)
+	for i in range(skip, layer_count()):
 		draw_set_transform(_layer_pos(i, skip, stretch) + offset, rot, s)
-		draw_texture(t, -t.get_size() * 0.5)
+		_draw_slice(i)
 
 ## 輪切り1枚ぶんの高さ（ゲームの座標のpx）。
 func layer_step() -> float:
