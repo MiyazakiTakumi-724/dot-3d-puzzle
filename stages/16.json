@@ -6,12 +6,13 @@
   "par": 35,
   "best": 28,
   "solution": ["E", "S", "S", "S", "S", "S", "S", "S", "S", "W", "N", "N", "N", "N", "E", "E", "drop:N", "drop:W", "N", "N", "N", "N", "E", "E", "E", "E", "E", "drop:E"],
+  "shard_solution": ["E", "S", "S", "S", "S", "S", "S", "S", "S", "W", "N", "N", "N", "N", "N", "E", "E", "drop:N", "drop:S", "N", "E", "E", "W", "W", "N", "N", "E", "E", "E", "E", "E", "drop:E"],
   "start_dir": "E",
   "theme": "grass",
   "heights": [
     "554444444",
     "544000000",
-    "444000000",
+    "444440000",
     "444000000",
     "444000000",
     "444000000",
@@ -37,6 +38,6 @@
     {"type": "item", "cell": [0, 8], "kind": "spare"},
     {"type": "slime", "path": [[3, 4], [4, 4], [5, 4], [6, 4]], "mode": "pingpong", "start": 0},
     {"type": "slime", "path": [[8, 1], [8, 2], [8, 3]], "mode": "pingpong", "start": 1},
-    {"type": "item", "cell": [2, 8], "kind": "shard"}
+    {"type": "item", "cell": [4, 2], "kind": "shard"}
   ]
 }
