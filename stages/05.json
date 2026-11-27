@@ -3,9 +3,10 @@
   "points": "浮き足場：宙に浮いた板。同じ高さの地面から乗れて、下は歩いてくぐれる。\nC で真下へ降りる（3段まで）。足場の上で自分のマスをクリックすると、真下へ鉄球を落とす。",
   "hint": "スライムの真上で、自分のマスをクリック（真下へ鉄球）。倒したら C で降りる。",
   "objectives": ["defeat", "goal"],
-  "par": 15,
+  "par": 17,
   "best": 12,
   "solution": ["E", "E", "E", "S", "N", "S", "S", "S", "W", "W", "drop:down", "descend"],
+  "shard_solution": ["E", "E", "E", "S", "N", "S", "S", "S", "S", "S", "N", "N", "W", "W", "drop:down", "descend"],
   "start_dir": "S",
   "theme": "grass",
   "heights": [
@@ -28,6 +29,7 @@
   ],
   "entities": [
     {"type": "platform", "cells": [[1, 3], [2, 3], [3, 3], [4, 3], [5, 3]], "h": 3},
-    {"type": "slime", "path": [[2, 3], [3, 3], [4, 3]], "mode": "pingpong", "start": 0}
+    {"type": "slime", "path": [[2, 3], [3, 3], [4, 3]], "mode": "pingpong", "start": 0},
+    {"type": "item", "cell": [6, 5], "kind": "shard"}
   ]
 }

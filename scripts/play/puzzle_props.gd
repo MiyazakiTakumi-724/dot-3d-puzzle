@@ -63,6 +63,53 @@ static func spring() -> VoxelModel:
 		_cache["spring"] = VoxelShade.apply(m)
 	return _cache["spring"]
 
+## 拾う道具の姿（はしご・縄・予備の鉄球）。
+static func item_model(kind: String) -> VoxelModel:
+	match kind:
+		"rope":
+			return rope_item()
+		"spare":
+			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
+		"shard":
+			return shard()
+	return ladder_item()
+
+## 記憶のかけら：宙に浮く、青白く光る小さな結晶（影なし）。
+static func shard() -> VoxelModel:
+	if not _cache.has("shard"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(16, 16, 26)
+		for z in range(6, 26):
+			var t := z - 6
+			var r := (t * 0.55) if t < 8 else (19 - t) * 0.45
+			for y in 16:
+				for x in 16:
+					var d := absf(x - 7.5) + absf(y - 7.5)
+					if d <= r:
+						var edge := d > r - 1.2
+						var c := Color("e8f8ff") if edge else Color("7fd0ff")
+						if (x + z) % 5 == 0 and not edge:
+							c = Color("fff4c0")
+						m.set_voxel(Vector3i(x, y, z), c)
+		_cache["shard"] = m
+	return _cache["shard"]
+
+## 縄（拾う前）：巻いた縄の輪。
+static func rope_item() -> VoxelModel:
+	if not _cache.has("rope_item"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(24, 24, 8)
+		var rope := Color("c9a46a")
+		for z in range(1, 7):
+			var r := 8.0 - absf(z - 3.5) * 0.6
+			for a in 64:
+				var t := a / 64.0 * TAU
+				var x := 12 + roundi(cos(t) * r)
+				var y := 12 + roundi(sin(t) * r)
+				m.set_voxel(Vector3i(x, y, z), rope if (a + z) % 6 != 0 else rope.darkened(0.25))
+		_cache["rope_item"] = VoxelShade.apply(m)
+	return _cache["rope_item"]
+
 ## はしご（拾う前）：地面に寝かせた木のはしご。
 static func ladder_item() -> VoxelModel:
 	if not _cache.has("ladder_item"):
@@ -323,5 +370,43 @@ static func tile(kind: String) -> VoxelModel:
 						if kind == "crumble" and (absi(x - y) == 2 or absi(x + y - 27) == 5 and x > 8):
 							c = Color("3a2a20")
 					m.set_voxel(Vector3i(x, y, z), c)
+		_cache[key] = VoxelShade.apply(m)
+	return _cache[key]
+
+## 坂：1段ぶんの石の坂。模型の +y が下りの向き（地形は1段低く描き、その上に置く）。
+static func slope() -> VoxelModel:
+	if not _cache.has("slope"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(32, 32, 16)
+		for y in 32:
+			var top := int(round(15.0 - y * 15.0 / 31.0))
+			for x in 32:
+				for z in top + 1:
+					var c := Color("b8a78a") if z < top else Color("cdbd9c")
+					if z == top and (y + 2) % 8 < 2:
+						c = Color("9a8a70")  # 段の筋（下りの向きが分かる）
+					m.set_voxel(Vector3i(x, y, z), c)
+		_cache["slope"] = VoxelShade.apply(m)
+	return _cache["slope"]
+
+## 磁石：赤いU字に銀の先。on のときは先が青く光る。
+static func magnet(on: bool) -> VoxelModel:
+	var key := "magnet/%d" % int(on)
+	if not _cache.has(key):
+		var m := VoxelModel.new()
+		m.size = Vector3i(28, 28, 30)
+		VoxelDraw.cylinder(m, Vector2(14, 14), 9.0, 0, 3, Color("5a5660"))
+		var red := Color("d8402f") if on else Color("8a4a42")
+		for x in 28:
+			for z in range(4, 30):
+				var d := Vector2(x - 13.5, z - 16.0).length()
+				var arch := z >= 16 and d >= 5.0 and d <= 10.5
+				var leg := z < 16 and ((x >= 3 and x <= 8) or (x >= 19 and x <= 24))
+				if arch or leg:
+					var c := red
+					if z < 9:
+						c = Color("8fe4ff") if on else Color("c8ccd4")
+					for y in range(11, 17):
+						m.set_voxel(Vector3i(x, y, z), c)
 		_cache[key] = VoxelShade.apply(m)
 	return _cache[key]

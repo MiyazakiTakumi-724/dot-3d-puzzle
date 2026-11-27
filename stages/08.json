@@ -3,9 +3,10 @@
   "points": "イノシシ：向いている方へまっすぐ走り、ぶつかると引き返す。段差はそのまま落ち、4段より高い所や島の外へ落ちると倒れる。",
   "hint": "上のイノシシは、鉄球を拾うと東へ走り出す。鉄球は、高い崖の下のくぼみの押し板へ。",
   "objectives": ["defeat"],
-  "par": 18,
+  "par": 23,
   "best": 14,
   "solution": ["N", "E", "E", "E", "N", "E", "S", "E", "E", "E", "drop:S", "N", "N", "S"],
+  "shard_solution": ["N", "E", "N", "N", "E", "E", "E", "S", "N", "W", "E", "S", "S", "E", "E", "S", "drop:E", "W", "W", "S", "W", "W"],
   "start_dir": "N",
   "hero_ball": false,
   "theme": "grass",
@@ -34,6 +35,7 @@
     {"type": "ball", "cell": [4, 1]},
     {"type": "boar", "cell": [2, 6], "dir": "E"},
     {"type": "gate", "cell": [5, 6], "channel": "a"},
-    {"type": "plate", "cell": [7, 3], "channel": "a"}
+    {"type": "plate", "cell": [7, 3], "channel": "a"},
+    {"type": "item", "cell": [2, 4], "kind": "shard"}
   ]
 }

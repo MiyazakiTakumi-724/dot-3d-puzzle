@@ -3,9 +3,10 @@
   "points": "敵は鉄球にぶつかると引き返す。鉄球で敵の通り道をふさげる。\n落とした鉄球は、そのマスへ歩くと拾い直せる。",
   "hint": "",
   "objectives": ["goal"],
-  "par": 17,
+  "par": 18,
   "best": 13,
   "solution": ["N", "W", "W", "W", "N", "drop:S", "N", "E", "N", "N", "W", "W", "W"],
+  "shard_solution": ["N", "W", "W", "W", "N", "drop:S", "N", "E", "N", "N", "E", "E", "W", "W", "W", "W", "W"],
   "start_dir": "N",
   "theme": "grass",
   "heights": [
@@ -25,6 +26,7 @@
     ".....@"
   ],
   "entities": [
-    {"type": "slime", "path": [[0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2]], "mode": "pingpong", "start": 3}
+    {"type": "slime", "path": [[0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2]], "mode": "pingpong", "start": 3},
+    {"type": "item", "cell": [5, 0], "kind": "shard"}
   ]
 }

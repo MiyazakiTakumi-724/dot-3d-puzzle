@@ -11,6 +11,8 @@ const OVERLAP := Color(1.0, 0.32, 0.4)
 const PREVIEW_TURNS := 8
 const LANE_PX := 3.0  ## 並べた矢印の間（ワールドのpx）
 ## 敵ごとの色（番号の順）。重なりの色（赤）とまぎれない色にする
+## 仕掛けのチャンネルの色（a・b・c・d…）
+const CHANNEL_COLORS := [Color("ffb03a"), Color("62d6ff"), Color("9cf05a"), Color("ff7ad0"), Color("c8a8ff")]
 const ENEMY_COLORS := [Color("ffd23f"), Color("5ad8ff"), Color("b6f06a"), Color("d6a4ff"), Color("ffa24a"), Color("7affd0"), Color("ff9ad6"), Color("e8f0ff")]
 
 var board: PuzzleBoard
@@ -63,6 +65,16 @@ func _draw() -> void:
 				walkers.append(i)
 	if not walkers.is_empty():
 		_draw_routes(st, walkers)
+	var chs := st.channels()
+	for k in chs.size():
+		if board.show_all or board.selected_channels.has(chs[k]):
+			_draw_links(st, chs[k], CHANNEL_COLORS[k % CHANNEL_COLORS.size()])
+	for i in st.enemies.size():
+		var e: Dictionary = st.enemies[i]
+		if e["alive"] and e["kind"] == "archer" and not board.demo:
+			_draw_archer_timer(st, i)
+		if e["alive"] and e.get("boss", false) and not board.demo:
+			_draw_boss_marks(st, i)
 	for s in _shots:
 		var a: float = 1.0 - s["t"] / s["dur"]
 		var h := float(s["z"]) + 0.9
@@ -215,20 +227,70 @@ static func _edge_key(a: Vector2i, b: Vector2i) -> String:
 static func _lane_id(s: Dictionary) -> String:
 	return "%d:%d" % [s["i"], int(_less(s["a"], s["b"]))]
 
-## 射手：撃つ向きの線と、撃つまでのターン（頭の上の点。光っている点が撃つターン）。回る見張りはこれからの向きも。
+## 仕掛けのつながり（ダブルクリック・Tab）：押し板・水晶から、門・動く床へ、チャンネルの色の点線。
+func _draw_links(st: PuzzleState, ch: String, col: Color) -> void:
+	var m := st.channel_members(ch)
+	var t := Time.get_ticks_msec() / 400.0
+	for a: Vector2i in m["from"]:
+		for b: Vector2i in m["to"]:
+			var pa := _pt(a, st.height(a) + 0.2)
+			var pb := _pt(b, st.height(b) + 0.2)
+			var n := maxi(2, int(pa.distance_to(pb) / 3.0))
+			for k in n:
+				# 押し板から門へ流れる点線
+				var q := (k + fmod(t, 1.0)) / n
+				if q <= 1.0:
+					draw_circle(pa.lerp(pb, q), 1.3, Color(0.05, 0.04, 0.08, 0.85))
+					draw_circle(pa.lerp(pb, q), 0.9, col)
+	for c: Vector2i in m["from"] + m["to"]:
+		var poly := _cell_poly(c, st.height(c) + 0.05, 0.9)
+		poly.append(poly[0])
+		draw_polyline(poly, col, 1.0)
+
+## 射手の頭の上の丸：period の数だけ黒丸を並べ、今のターンの所が赤い。赤が右の端に来た次のターンに撃つ。
+func _draw_archer_timer(st: PuzzleState, i: int) -> void:
+	var e: Dictionary = st.enemies[i]
+	var n: int = e["period"]
+	var r := posmod(st.turn + e["phase"], n)
+	var h := float(st.floor_height(e["cell"], e["layer"]))
+	var base := _pt(e["cell"], h + 4.2)
+	for k in n:
+		var p := base + Vector2((k - (n - 1) * 0.5) * 4.5, 0)
+		draw_circle(p, 2.0, Color(0.95, 0.92, 0.85, 0.95))
+		draw_circle(p, 1.4, Color(1.0, 0.2, 0.15) if k == r else Color(0.08, 0.07, 0.1))
+
+## ボスの頭の上：残りの体力のハート。目を回している間は星が回る。
+func _draw_boss_marks(st: PuzzleState, i: int) -> void:
+	var e: Dictionary = st.enemies[i]
+	var h := float(st.floor_height(e["cell"], e["layer"]))
+	var lift := 5.6 if e["kind"] == "archer" else 4.0
+	var base := _pt(e["cell"], h + lift)
+	var n: int = e["max_hp"]
+	for k in n:
+		var p := base + Vector2((k - (n - 1) * 0.5) * 6.0, 0)
+		var full: bool = k < e["hp"]
+		var col := Color(0.95, 0.2, 0.25) if full else Color(0.25, 0.2, 0.25)
+		draw_circle(p + Vector2(-1.1, -0.6), 1.6, Color(0.05, 0.03, 0.05))
+		draw_circle(p + Vector2(1.1, -0.6), 1.6, Color(0.05, 0.03, 0.05))
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-2.6, -0.2), p + Vector2(2.6, -0.2), p + Vector2(0, 2.8)]), Color(0.05, 0.03, 0.05))
+		draw_circle(p + Vector2(-1.1, -0.6), 1.1, col)
+		draw_circle(p + Vector2(1.1, -0.6), 1.1, col)
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-2.1, -0.3), p + Vector2(2.1, -0.3), p + Vector2(0, 2.1)]), col)
+	if e.get("stun", 0) > 0:
+		var c := _pt(e["cell"], h + lift - 1.4)
+		var t := Time.get_ticks_msec() / 1000.0
+		for k in 3:
+			var a := t * 3.0 + k * TAU / 3.0
+			var p := c + Vector2(cos(a) * 7.0, sin(a) * 2.5)
+			draw_circle(p, 1.5, Color(1.0, 0.9, 0.3))
+
+## 射手：撃つ向きの線。回る見張りはこれからの向きも（撃つまでのターンは頭の上の丸 _draw_archer_timer）。
 func _draw_archer_plan(st: PuzzleState, i: int) -> void:
 	var e: Dictionary = st.enemies[i]
 	var col := enemy_color(i)
 	_draw_shot_line(st, i, Color(1, 0.6, 0.4, 0.8), false)
 	var plan := st.preview(i, PREVIEW_TURNS)
 	var h := float(st.floor_height(e["cell"], e["layer"]))
-	var base := _pt(e["cell"], h + 3.2)
-	var n := mini(6, plan.size())
-	for k in n:
-		var p := base + Vector2((k - (n - 1) * 0.5) * 3.5, 0)
-		var fires: bool = plan[k]["fires"]
-		draw_circle(p, 1.3, Color(0.05, 0.04, 0.08, 0.9))
-		draw_circle(p, 0.9, Color(1.0, 0.35, 0.3) if fires else Color(col.r, col.g, col.b, 0.45))
 	if e["rotate"] != 0:
 		var c := PuzzleBoard.world(e["cell"])
 		for k in mini(4, plan.size()):

@@ -3,7 +3,11 @@ extends RefCounted
 ## パズルの1つの局面と、1ターンを進めるルール（docs/design.md 2〜5章）。描画に依存しないので単体テストと解く道具（PuzzleSolver）で使う。
 ##
 ## 行動：move（1マス歩く・箱を押す）・drop（となりへ鉄球を落とす。dir が -1 なら浮き足場から真下へ）・ladder（はしごを掛ける）・
-## descend（浮き足場から真下へ降りる、C キー）。成功すると1ターン進み、敵が動く。
+## descend（浮き足場から真下へ降りる、C キー）・rope（縄で2マス先へ渡る、G キー）。成功すると1ターン進み、敵が動く。
+##
+## 鉄球（2026-11-27）：持っている数 balls_held（予備の鉄球を拾うと2個）、地面の鉄球 balls（Vector3i(x, y, layer)）。
+## 坂の上に置くと下へ転がり、磁石は直線の上の鉄球を引き寄せる。低い所の敵に当たると倒す（同じ高さでは倒せない）。
+## ボス（boss: true）は hp があり、上から当てるたびに減る（鉄球ははね返って手元に戻る）。
 ##
 ## 床（layer）：0 は地面（高さは動く床・箱で変わる）、1 は浮き足場（宙に浮いた板。下を歩ける）。主人公・敵・鉄球はどちらかの床にいる。
 
@@ -18,6 +22,8 @@ const SPRING_UP := 3  ## ジャンプ台で届く高さ（段）
 const LADDER_MIN := 2  ## はしごを掛けられる段差
 const LADDER_MAX := 4
 const MAX_SLIDE := 32  ## 氷の上を滑るマスの数の上限（ループよけ）
+const ROPE_DIST := 2  ## 縄で渡るマスの数
+const BOSS_STUN := 2  ## 大イノシシが壁にぶつかって目を回すターン
 
 enum Result { PLAYING, CLEARED, DEAD, OUT_OF_TURNS }
 
@@ -25,10 +31,24 @@ var stage: StageData
 var hero := Vector2i.ZERO
 var hero_layer := 0
 var facing := 2
-var has_ball := true
-var ball := NO_CELL
-var ball_layer := 0
+## 持っている鉄球の数
+var balls_held := 1
+## 地面に置いた鉄球：Vector3i(x, y, layer)
+var balls: Array = []
+var has_ball: bool:
+	get:
+		return balls_held > 0
+## 地面の鉄球の1つ目（鉄球が1つのステージの描画とテスト用）
+var ball: Vector2i:
+	get:
+		return Vector2i(balls[0].x, balls[0].y) if not balls.is_empty() else NO_CELL
+var ball_layer: int:
+	get:
+		return balls[0].z if not balls.is_empty() else 0
 var ladders_held := 0
+var ropes_held := 0
+## 記憶のかけら（道具の "shard"）を拾ったか。クリアしたときに持っていれば記録に残る
+var shard_got := false
 var ladders := {}  # "a|b"（マスの組、小さい方が先）-> true
 var items := {}  # Vector2i -> 道具の種類（まだ拾っていないもの）
 ## 敵：kind（slime・archer・boar）・cell・layer・alive、slime は path・mode・idx・step、archer は facing・period・phase・rotate、boar は facing
@@ -54,13 +74,15 @@ var _crumbles := {}  # Vector2i -> true
 var _platforms := {}  # Vector2i -> 高さ（浮き足場）
 var _ice := {}  # Vector2i -> true
 var _mirrors := {}  # Vector2i -> "/" か "\\"
+var _slopes := {}  # Vector2i -> 下る向き（0〜3）
+var _magnets := {}  # Vector2i -> チャンネル（"" ならいつも引く）
 
 static func create(s: StageData) -> PuzzleState:
 	var p := PuzzleState.new()
 	p.stage = s
 	p.hero = s.start
 	p.facing = s.start_dir
-	p.has_ball = s.hero_ball
+	p.balls_held = 1 if s.hero_ball else 0
 	var later: Array = []
 	for e in s.entities:
 		match e["type"]:
@@ -95,14 +117,18 @@ static func create(s: StageData) -> PuzzleState:
 					p._ice[c] = true
 			"mirror":
 				p._mirrors[e["cell"]] = e.get("kind", "/")
+			"slope":
+				for c in e["cells"]:
+					p._slopes[c] = e.get("dir", 2)
+			"magnet":
+				p._magnets[e["cell"]] = e.get("channel", "")
 			"crate":
 				for c in e["cells"]:
 					p.crates[c] = p.crates.get(c, 0) + 1
 			"item":
 				p.items[e["cell"]] = e.get("kind", "ladder")
 			"ball":
-				p.ball = e["cell"]
-				p.ball_layer = e.get("layer", 0)
+				p.balls.append(Vector3i(e["cell"].x, e["cell"].y, e.get("layer", 0)))
 	p.hero_layer = s.start_layer
 	for e in later:
 		match e["type"]:
@@ -116,6 +142,15 @@ static func create(s: StageData) -> PuzzleState:
 					"facing": e.get("dir", 2), "period": e.get("period", 2), "phase": e.get("phase", 0), "rotate": e.get("rotate", 0)})
 			"boar":
 				p.enemies.append({"kind": "boar", "cell": e["cell"], "layer": e.get("layer", 0), "alive": true, "facing": e.get("dir", 1)})
+		if e.get("boss", false):
+			var b: Dictionary = p.enemies[-1]
+			b["boss"] = true
+			b["hp"] = e.get("hp", 3)
+			b["max_hp"] = b["hp"]
+			b["stun"] = 0
+			if e.has("towers"):
+				b["towers"] = e["towers"]  # 塔の射手長：当てられると次の塔へ跳び移る
+				b["tower"] = 0
 	return p
 
 ## 局面の写し（静かな表は共有する）。
@@ -125,10 +160,11 @@ func clone() -> PuzzleState:
 	p.hero = hero
 	p.hero_layer = hero_layer
 	p.facing = facing
-	p.has_ball = has_ball
-	p.ball = ball
-	p.ball_layer = ball_layer
+	p.balls_held = balls_held
+	p.balls = balls.duplicate()
 	p.ladders_held = ladders_held
+	p.ropes_held = ropes_held
+	p.shard_got = shard_got
 	p.ladders = ladders.duplicate()
 	p.items = items.duplicate()
 	p.enemies = []
@@ -151,15 +187,25 @@ func clone() -> PuzzleState:
 	p._platforms = _platforms
 	p._ice = _ice
 	p._mirrors = _mirrors
+	p._slopes = _slopes
+	p._magnets = _magnets
 	return p
 
 ## 同じ局面なら同じ値（解く道具が同じ局面を2回調べないように）。ターン数は入れないが、射手の撃つ間隔の中の位置は入れる。
 func key() -> PackedInt32Array:
-	var k := PackedInt32Array([hero.x, hero.y, hero_layer, int(has_ball), ball.x, ball.y, ball_layer, ladders_held])
+	var k := PackedInt32Array([hero.x, hero.y, hero_layer, balls_held, ladders_held, ropes_held])
+	var bs := balls.map(func(b: Vector3i): return b.x * 4096 + b.y * 64 + b.z)
+	bs.sort()
+	for v in bs:
+		k.append(v)
+	k.append(-7)
 	for c in ladders:
 		k.append(hash(c))
 	k.append(-1)
+	k.append(int(shard_got))
 	for c: Vector2i in items:
+		if items[c] == "shard":
+			continue  # かけらは解き方に関係しない（shard_got だけ見る）
 		k.append(c.x * 64 + c.y)
 	k.append(-2)
 	for ch in toggles:
@@ -185,9 +231,9 @@ func key() -> PackedInt32Array:
 			k.append(e["idx"] * 4 + e["step"] + 1 + e["layer"] * 2)
 		elif e["kind"] == "boar":
 			k.append(e["cell"].x * 64 + e["cell"].y)
-			k.append(e["facing"] + e["layer"] * 4)
+			k.append(e["facing"] + e["layer"] * 4 + e.get("stun", 0) * 8 + e.get("hp", 0) * 64)
 		else:
-			k.append(e["facing"] * 100 + (turn + e["phase"]) % e["period"])
+			k.append(e["facing"] * 100 + (turn + e["phase"]) % e["period"] + e.get("hp", 0) * 1000)
 	return k
 
 # ---- 地形を調べる ----
@@ -206,7 +252,7 @@ func channel_on(ch: String) -> bool:
 
 ## 押し板の上（地面の床）に何かあるか。
 func _pressed(c: Vector2i) -> bool:
-	if (c == hero and hero_layer == 0) or (c == ball and ball_layer == 0) or crates.has(c):
+	if (c == hero and hero_layer == 0) or _ball_at(c, 0) or crates.has(c):
 		return true
 	return enemy_at(c, 0) >= 0
 
@@ -240,6 +286,49 @@ func lift_info(c: Vector2i) -> Dictionary:
 
 func teleport_pair(c: Vector2i) -> Vector2i:
 	return _teleports.get(c, NO_CELL)
+
+## マス c にある仕掛けのチャンネル（押し板・水晶・門・動く床）。なければ ""。
+func channel_at(c: Vector2i) -> String:
+	if _plates.has(c):
+		return _plates[c]
+	if _crystals.has(c):
+		return _crystals[c]
+	if _gates.has(c):
+		return _gates[c]["channel"]
+	if _lifts.has(c):
+		return _lifts[c]["channel"]
+	return ""
+
+## チャンネルにつながる仕掛け：{"from": [押し板・水晶のマス], "to": [門・動く床のマス]}。
+func channel_members(ch: String) -> Dictionary:
+	var src: Array = []
+	var dst: Array = []
+	for c in _plates:
+		if _plates[c] == ch:
+			src.append(c)
+	for c in _crystals:
+		if _crystals[c] == ch:
+			src.append(c)
+	for c in _gates:
+		if _gates[c]["channel"] == ch:
+			dst.append(c)
+	for c in _lifts:
+		if _lifts[c]["channel"] == ch:
+			dst.append(c)
+	return {"from": src, "to": dst}
+
+## ステージにあるチャンネル（名前の順）。
+func channels() -> Array:
+	var out := {}
+	for d in [_plates, _crystals]:
+		for c in d:
+			out[d[c]] = true
+	for d in [_gates, _lifts]:
+		for c in d:
+			out[d[c]["channel"]] = true
+	var keys := out.keys()
+	keys.sort()
+	return keys
 
 func is_spring(c: Vector2i) -> bool:
 	return _springs.has(c)
@@ -301,7 +390,7 @@ func blocked_by_object(c: Vector2i) -> bool:
 		return true
 	if o == "~" and not filled.has(c):
 		return true
-	if _crystals.has(c) or _mirrors.has(c):
+	if _crystals.has(c) or _mirrors.has(c) or _magnets.has(c):
 		return true
 	if _gates.has(c) and not gate_open(c):
 		return true
@@ -364,7 +453,27 @@ func has_ladder(a: Vector2i, b: Vector2i) -> bool:
 	return ladders.has(ladder_key(a, b))
 
 func _ball_at(c: Vector2i, layer: int) -> bool:
-	return c == ball and ball_layer == layer
+	return balls.has(Vector3i(c.x, c.y, layer))
+
+## 高さ z にある鉄球（射手の弾を止める）。
+func _ball_at_z(c: Vector2i, z: int) -> bool:
+	for layer in [0, 1]:
+		if _ball_at(c, layer) and floor_height(c, layer) == z:
+			return true
+	return false
+
+func is_slope(c: Vector2i) -> bool:
+	return _slopes.has(c)
+
+func slope_dir(c: Vector2i) -> int:
+	return _slopes.get(c, -1)
+
+func is_magnet(c: Vector2i) -> bool:
+	return _magnets.has(c)
+
+func magnet_on(c: Vector2i) -> bool:
+	var ch: String = _magnets.get(c, "")
+	return ch == "" or channel_on(ch)
 
 # ---- 主人公の行動 ----
 
@@ -375,6 +484,8 @@ func face(dir: int) -> void:
 ## 歩いた先の床（-1 なら歩けない）。はしごがあれば段差を問わず地面へ。
 func _move_layer(dir: int) -> int:
 	var to: Vector2i = hero + DIRS[dir]
+	if _slopes.has(to) and platform_height(to) < 0:
+		return -1  # 坂はすべって歩けない（鉄球を転がすだけ）
 	if hero_layer == 0 and has_ladder(hero, to) and ground_ok(to):
 		return 0
 	return floor_to(to, hero_z(), CLIMB, DROP)
@@ -508,12 +619,125 @@ func drop(dir: int, _view := -1) -> bool:
 		return false
 	events = []
 	var z0 := hero_z()
-	has_ball = false
-	ball = t["cell"]
-	ball_layer = t["layer"]
-	events.append({"t": "ball", "from": hero, "to": ball, "z0": z0 + 1, "z1": floor_height(ball, ball_layer), "kill": t["kill"]})
+	balls_held -= 1
+	var to: Vector2i = t["cell"]
+	var b := Vector3i(to.x, to.y, t["layer"])
+	balls.append(b)
+	events.append({"t": "ball", "from": hero, "to": to, "z0": z0 + 1, "z1": floor_height(to, t["layer"]), "kill": t["kill"]})
 	if t["kill"] >= 0:
-		_kill(t["kill"], "ball")
+		_ball_hits(t["kill"], b)
+	else:
+		_roll(b)
+	_end_turn()
+	return true
+
+## 鉄球 b が敵 i に当たった（上から）。ボスは hp が減って、鉄球は手元へはね返る。大イノシシは目を覚まして反対へ走る。
+func _ball_hits(i: int, b: Vector3i) -> void:
+	var e: Dictionary = enemies[i]
+	if e.get("boss", false) and e["hp"] > 1:
+		e["hp"] -= 1
+		e["stun"] = 0
+		if e["kind"] == "archer":
+			e["period"] = maxi(1, e["period"] - 1)
+			if e.has("towers"):
+				var from: Vector2i = e["cell"]
+				e["tower"] = (e["tower"] + 1) % e["towers"].size()
+				var to: Vector2i = e["towers"][e["tower"]]
+				e["cell"] = to
+				events.append({"t": "enemy", "i": i, "from": from, "to": to, "z0": floor_height(from, 0), "z1": floor_height(to, 0)})
+			else:
+				e["rotate"] = 1 if e["rotate"] == 0 else -e["rotate"]
+		elif e["kind"] == "boar":
+			e["facing"] = (e["facing"] + 2) % 4  # 目を覚まして反対へ走り出す
+		balls.erase(b)
+		balls_held += 1
+		events.append({"t": "boss_hit", "i": i, "hp": e["hp"], "cell": e["cell"]})
+		return
+	_kill(i, "ball")
+
+## 鉄球を from から to（高さ）へ動かす。低い所の敵に当たれば倒して止まる。動けなければ false。
+func _move_ball(b: Vector3i, to: Vector2i, kind: String) -> Variant:
+	var from := Vector2i(b.x, b.y)
+	var hb := floor_height(from, b.z)
+	if not in_bounds(to) or not ground_ok(to) or crates.has(to) or _ball_at(to, 0) or (to == hero and hero_layer == 0):
+		return null
+	var hn := height(to)
+	if hn > hb:
+		return null
+	var e := enemy_at(to, 0)
+	if e >= 0 and hn >= hb:
+		return null
+	var nb := Vector3i(to.x, to.y, 0)
+	balls[balls.find(b)] = nb
+	events.append({"t": "ball_roll", "kind": kind, "from": from, "to": to, "z0": hb, "z1": hn})
+	if e >= 0:
+		_ball_hits(e, nb)
+		return null if not balls.has(nb) else nb
+	return nb
+
+## 坂の上の鉄球は、坂でない所に着くまで下へ転がる。
+func _roll(b: Vector3i) -> void:
+	for k in MAX_SLIDE:
+		var c := Vector2i(b.x, b.y)
+		if b.z != 0 or not _slopes.has(c):
+			return
+		var nb = _move_ball(b, c + DIRS[_slopes[c]], "roll")
+		if nb == null:
+			return
+		b = nb
+
+## 磁石：4つの向きの直線の上で、いちばん近くにある地面の鉄球を、となりまで引き寄せる（間の物で止まる。登れない）。
+func _magnets_pull() -> void:
+	for m: Vector2i in _magnets:
+		if not magnet_on(m):
+			continue
+		for d in 4:
+			var c: Vector2i = m + DIRS[d]
+			var found := false
+			while in_bounds(c):
+				if _ball_at(c, 0):
+					found = true
+					break
+				if blocked_by_object(c) or crates.has(c) or (c == hero and hero_layer == 0):
+					break
+				c += DIRS[d]
+			if not found:
+				continue
+			var b := Vector3i(c.x, c.y, 0)
+			var back: Vector2i = -DIRS[d]
+			while Vector2i(b.x, b.y) + back != m:
+				var nb = _move_ball(b, Vector2i(b.x, b.y) + back, "magnet")
+				if nb == null:
+					break
+				b = nb
+			if balls.has(b):
+				_roll(b)
+
+## 縄で渡れるか（2マス先の同じ高さの地面へ。間は自分より高くない）。
+func can_rope(dir: int) -> bool:
+	if result != Result.PLAYING or ropes_held <= 0 or hero_layer != 0:
+		return false
+	var mid: Vector2i = hero + DIRS[dir]
+	var to: Vector2i = hero + DIRS[dir] * ROPE_DIST
+	if not ground_ok(to) or height(to) != hero_z() or crates.has(to) or enemy_at(to, 0) >= 0:
+		return false
+	if in_bounds(mid) and height(mid) > hero_z():
+		return false
+	return true
+
+func rope(dir: int, _view := -1) -> bool:
+	facing = dir
+	if not can_rope(dir):
+		return false
+	events = []
+	var from := hero
+	var z0 := hero_z()
+	ropes_held -= 1
+	hero = hero + DIRS[dir] * ROPE_DIST
+	hero_layer = 0
+	events.append({"t": "hero", "from": from, "to": hero, "kind": "rope", "z0": z0, "z1": hero_z()})
+	_leave(from)
+	_arrive(dir, true)
 	_end_turn()
 	return true
 
@@ -566,6 +790,8 @@ func act(action: String, dir: int, view := -1) -> bool:
 			return ladder(dir, view)
 		"descend":
 			return descend(dir, view)
+		"rope":
+			return rope(dir, view)
 	return false
 
 func _leave(from: Vector2i) -> void:
@@ -578,14 +804,21 @@ func _arrive(dir: int, chain: bool) -> void:
 	if enemy_at(hero, hero_layer) >= 0:
 		return  # やられる（_end_turn で判定）
 	if _ball_at(hero, hero_layer):
-		ball = NO_CELL
-		has_ball = true
+		balls.erase(Vector3i(hero.x, hero.y, hero_layer))
+		balls_held += 1
 		events.append({"t": "pickup", "cell": hero, "what": "ball"})
 	if hero_layer == 0 and items.has(hero):
 		var what: String = items[hero]
 		items.erase(hero)
-		if what == "ladder":
-			ladders_held += 1
+		match what:
+			"ladder":
+				ladders_held += 1
+			"rope":
+				ropes_held += 1
+			"spare":
+				balls_held += 1
+			"shard":
+				shard_got = true
 		events.append({"t": "pickup", "cell": hero, "what": what})
 	if not chain or hero_layer != 0:
 		return
@@ -652,6 +885,11 @@ func _end_turn() -> void:
 	turn += 1
 	if enemy_at(hero, hero_layer) >= 0:
 		_die("touch")
+		return
+	_magnets_pull()
+	if result == Result.PLAYING and _cleared():
+		result = Result.CLEARED
+		events.append({"t": "clear"})
 		return
 	_enemies_walk()
 	if result != Result.PLAYING:
@@ -747,6 +985,9 @@ func _slime_walk(i: int) -> void:
 ## 低い所へはそのまま落ち、BOAR_FALL 段より高く落ちる・島の外や穴や水へ落ちると倒れる。
 func _boar_walk(i: int) -> void:
 	var e: Dictionary = enemies[i]
+	if e.get("boss", false):
+		_boss_boar_walk(i)
+		return
 	var from: Vector2i = e["cell"]
 	var z0 := floor_height(from, e["layer"])
 	var to: Vector2i = from + DIRS[e["facing"]]
@@ -774,6 +1015,38 @@ func _boar_walk(i: int) -> void:
 		return
 	if to == hero and layer == hero_layer:
 		_die("touch")
+
+## 大イノシシ（ボス）：向いている方へ突進する（当てられるたびに1ターンに進むマスが1つ増える）。1段の上り下りはできる。
+## ふさがる所（壁・木・2段以上の段差・鉄球・箱・ほかの敵）にぶつかると BOSS_STUN ターン目を回し、そのあと向きを反対に変える。
+func _boss_boar_walk(i: int) -> void:
+	var e: Dictionary = enemies[i]
+	if e["stun"] > 0:
+		e["stun"] -= 1
+		if e["stun"] == 0:
+			e["facing"] = (e["facing"] + 2) % 4
+			events.append({"t": "enemy_turn", "i": i})
+		return
+	var hits: int = e.get("max_hp", e["hp"]) - e["hp"]
+	var speed := 1 + hits
+	for k in speed:
+		var from: Vector2i = e["cell"]
+		var z0 := floor_height(from, e["layer"])
+		var to: Vector2i = from + DIRS[e["facing"]]
+		var layer := floor_to(to, z0, 1, 1) if in_bounds(to) else -1
+		var blocked := layer < 0 or _ball_at(to, layer) or crates.has(to)
+		if not blocked:
+			var other := enemy_at(to, layer)
+			blocked = other >= 0 and other != i
+		if blocked:
+			e["stun"] = BOSS_STUN
+			events.append({"t": "boss_stun", "i": i, "cell": from})
+			return
+		e["cell"] = to
+		e["layer"] = layer
+		events.append({"t": "enemy", "i": i, "from": from, "to": to, "z0": z0, "z1": floor_height(to, layer)})
+		if to == hero and layer == hero_layer:
+			_die("touch")
+			return
 
 func _boar_fall(i: int, from: Vector2i, to: Vector2i, z0: int, why: String) -> void:
 	var e: Dictionary = enemies[i]
@@ -823,7 +1096,7 @@ func shot_path(i: int) -> Dictionary:
 		if k >= 0:
 			cells.append(c)
 			return {"cells": cells, "stop": c, "hit": "enemy", "enemy": k, "turns": turns}
-		if c == ball and floor_height(ball, ball_layer) == h:
+		if _ball_at_z(c, h):
 			return {"cells": cells, "stop": c, "hit": "ball", "turns": turns}
 		cells.append(c)
 		c += DIRS[dir]

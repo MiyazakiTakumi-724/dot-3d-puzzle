@@ -21,6 +21,8 @@ var map: HeightMap
 ## 敵の動きを見せる（クリックした敵の番号 → true）。show_all は Tab
 var selected := {}
 var show_all := false
+## 仕掛けのつながりを見せる（ダブルクリックしたチャンネル → true）
+var selected_channels := {}
 ## true なら入力を受けない（ステージを選ぶ画面の後ろで回すとき）
 var demo := false
 
@@ -29,15 +31,19 @@ var _props_root: Node2D
 var _actors_root: Node2D
 var _overlay: BoardOverlay
 var _hero: StackSprite
-var _ball: StackSprite
+## 地面の鉄球の絵（足りなければ増やす）
+var _ball_sprites: Array = []
 var _enemy_sprites: Array = []
+## 浮き足場の下にあるものを板の上からふちの線で見せる（PlatformGhost）
+var _ghosts: Array = []
 var _terrain_sig := ""
 ## 動きを見せている間：{"t": 経過, "dur": 長さ}。actors の from/to を補間する
 var _anim_t := 1.0
 var _anim_dur := STEP_TIME
 var _hero_segs: Array = []  # [{from, to, h0, h1, hop, t0, t1}]
 var _enemy_moves := {}  # 番号 -> [from, to, h0, h1]
-var _ball_fall := {}  # {from, to, h0, h1}
+## このターンに動いた鉄球の道すじ：[{"segs": [{from, to, h0, h1, kind}], "end": 着いたマス（Vector3i）か null（手元へ戻った）}]
+var _ball_paths: Array = []
 var _crate_move := {}  # 押した箱：{sprite, from, to, h0, h1}
 var _crates_root: Node2D
 var _pick_map: HeightMap  # クリックの判定用（箱と浮き足場の高さも入れる）
@@ -46,6 +52,8 @@ const CLICK_WAIT := 0.28
 var _pending_click := {}  # {"t": 残りの秒, "action": 行動, "dir": 向き}
 ## 浮き足場の板の描く順番（下をくぐるものより後、上に乗るものより先）
 const PLATFORM_BIAS := 4
+## ボスはふつうの敵より大きく描く
+const BOSS_SCALE := 1.45
 var _queued := []  # アニメの間に押されたキー（1つだけ）
 var _pending_finish := -1
 var _dying := 0.0
@@ -77,6 +85,7 @@ func restart() -> void:
 	state = PuzzleState.create(stage)
 	history.clear()
 	selected.clear()
+	selected_channels.clear()
 	_pending_finish = -1
 	_clear_confetti()
 	_rebuild_all()
@@ -101,7 +110,7 @@ func _rebuild_all() -> void:
 	_anim_t = 1.0
 	_hero_segs.clear()
 	_enemy_moves.clear()
-	_ball_fall.clear()
+	_ball_paths.clear()
 	_crate_move.clear()
 	_pending_click.clear()
 	_sync_crates()
@@ -156,7 +165,7 @@ func _make_map() -> HeightMap:
 			if h < 0:
 				continue
 			m.set_void(mc, false)
-			m.set_height(mc, h)
+			m.set_height(mc, h - 1 if state.is_slope(c) and h > 0 else h)
 			var o: String = stage.objects.get(c, "")
 			if o == "T" or o == "R":
 				m.set_wall(mc, true)
@@ -224,10 +233,30 @@ func _prop(model: VoxelModel, c: Vector2i, h: int, bias := 1, lift := 0.0) -> St
 	_props_root.add_child(s)
 	return s
 
+## 浮き足場の下（板より低い所）か。
+func under_platform(pos: Vector2, h: float) -> bool:
+	var ph := platform_height_at(pos)
+	return ph >= 0 and h < ph - 0.05
+
+func platform_height_at(pos: Vector2) -> int:
+	return state.platform_height(HeightMap.world_to_cell(pos) - OFFSET)
+
+## 小物の描く順番：浮き足場の下なら板より先（bias 1）。
+func _bias_at(c: Vector2i, h: int, normal: int) -> int:
+	var ph := state.platform_height(c)
+	return 1 if ph >= 0 and h < ph else normal
+
+## 板の下に入ったら、ふちの線で見せる。parent は元と同じ所（作り直すときにいっしょに消える）。
+func _ghost(src: StackSprite, parent: Node) -> void:
+	var g := PlatformGhost.new(src, self)
+	parent.add_child(g)
+	_ghosts.append(g)
+
 ## 毎ターン作り直す（数が少ないので軽い）。
 func _sync_props() -> void:
 	for ch in _props_root.get_children():
 		ch.free()
+	_ghosts = _ghosts.filter(func(g): return is_instance_valid(g))
 	var pairs := {}
 	for e in stage.entities:
 		match e["type"]:
@@ -261,8 +290,9 @@ func _sync_props() -> void:
 			"item":
 				var c: Vector2i = e["cell"]
 				if state.items.has(c):
-					var s := _prop(PuzzleProps.ladder_item(), c, state.height(c), 1)
+					var s := _prop(PuzzleProps.item_model(state.items[c]), c, state.height(c), 1)
 					s.outline_color = OUTLINE
+					_ghost(s, _props_root)
 			"platform":
 				for c in e["cells"]:
 					var s := _prop(PuzzleProps.platform(), c, state.platform_height(c), PLATFORM_BIAS, -PuzzleProps.PLATFORM_Z * 0.5)
@@ -273,13 +303,24 @@ func _sync_props() -> void:
 			"ice":
 				for c in e["cells"]:
 					_prop(PuzzleProps.ice(), c, state.height(c), 1)
+			"slope":
+				for c in e["cells"]:
+					var h := state.terrain_height(c)
+					if h > 0:
+						var s := _prop(PuzzleProps.slope(), c, h - 1, 1)
+						s.turn = dir_turn(state.slope_dir(c))
+			"magnet":
+				var c: Vector2i = e["cell"]
+				var s := _prop(PuzzleProps.magnet(state.magnet_on(c)), c, state.height(c), 4)
+				s.outline_color = OUTLINE
 			"mirror":
 				var c: Vector2i = e["cell"]
 				var s := _prop(PuzzleProps.mirror(e.get("kind", "/")), c, state.height(c), 4)
 				s.outline_color = OUTLINE
 	for c in stage.goal_cells():
-		var s := _prop(PuzzleProps.flag(), c, state.height(c), 4)
+		var s := _prop(PuzzleProps.flag(), c, state.height(c), _bias_at(c, state.height(c), 4))
 		s.outline_color = OUTLINE
+		_ghost(s, _props_root)
 	for key in state.ladders:
 		var parts: PackedStringArray = key.split("|")
 		var a := _parse_cell(parts[0])
@@ -328,14 +369,28 @@ func _build_actors() -> void:
 		ch.free()
 	_hero = _actor(_hero_model(""), 2)
 	_hero.shadow_radius = 4.0
-	_ball = _actor(HeroModel.ball_model(HERO_BALL), 3)
-	_ball.shadow_radius = 3.0
+	_ball_sprites.clear()
+	for k in 2:
+		_add_ball_sprite()
 	_enemy_sprites.clear()
 	for e in state.enemies:
 		var s := _actor(EnemyModels.model(enemy_kind(e["kind"])), 2)
-		s.voxel_scale = EnemyModels.DRAW_SCALE
+		s.voxel_scale = EnemyModels.DRAW_SCALE * (BOSS_SCALE if e.get("boss", false) else 1.0)
 		s.shadow_radius = 5.0
 		_enemy_sprites.append(s)
+	_ghosts = _ghosts.filter(func(g): return is_instance_valid(g))
+	if stage.has_platforms():
+		for s in [_hero] + _enemy_sprites:
+			_ghost(s, _actors_root)
+
+func _add_ball_sprite() -> StackSprite:
+	var b := _actor(HeroModel.ball_model(HERO_BALL), 3)
+	b.shadow_radius = 3.0
+	b.sort_map = map
+	_ball_sprites.append(b)
+	if stage.has_platforms():
+		_ghost(b, _actors_root)
+	return b
 
 ## パズルの敵の種類 → アクションゲームの敵の姿。
 static func enemy_kind(kind: String) -> EnemyKind.Kind:
@@ -371,7 +426,8 @@ static func warm_models() -> void:
 func _place_actors(p: float) -> void:
 	if map != null:
 		_hero.sort_map = map
-		_ball.sort_map = map
+		for b in _ball_sprites:
+			b.sort_map = map
 	# 主人公
 	var hp := world(state.hero)
 	var hh := float(state.hero_z())
@@ -405,15 +461,7 @@ func _place_actors(p: float) -> void:
 		hop += absf(sin(_clear_t * 7.0)) * 5.0
 		_hero.lift_px = hop
 	# 鉄球
-	_ball.force_hidden = state.ball == PuzzleState.NO_CELL
-	if not _ball.force_hidden:
-		var bp := world(state.ball)
-		var bh := float(state.floor_height(state.ball, state.ball_layer))
-		if not _ball_fall.is_empty() and p < 1.0:
-			bp = world(_ball_fall["from"]).lerp(world(_ball_fall["to"]), minf(1.0, p * 1.6))
-			bh = lerpf(_ball_fall["h0"], _ball_fall["h1"], p * p)
-		_set_actor(_ball, bp, bh, 0.0)
-		_ball.draw_bias = _layer_bias(bp, bh, 3)
+	_place_balls(p)
 	# 押した箱
 	if not _crate_move.is_empty():
 		var cs: StackSprite = _crate_move["sprite"]
@@ -447,6 +495,81 @@ func _place_actors(p: float) -> void:
 			if d != Vector2i.ZERO and PuzzleState.DIRS.has(d):
 				s.turn = dir_turn(PuzzleState.DIRS.find(d))
 		s.force_hidden = not e["alive"] and not (e.has("_dying") and p < 1.0)
+
+## 鉄球を置く。動いた鉄球は道すじをたどる（落とす・坂を転がる・磁石に引かれる・ボスにはね返る）。
+func _place_balls(p: float) -> void:
+	var spots: Array = []  # [位置, 高さ]
+	var moving := p < 1.0 and not _ball_paths.is_empty()
+	var ends := {}
+	if moving:
+		for path in _ball_paths:
+			if path["end"] != null:
+				ends[path["end"]] = true
+			var segs: Array = path["segs"]
+			var n := segs.size()
+			var k := mini(n - 1, int(p * n))
+			var q := clampf(p * n - k, 0.0, 1.0)
+			var sg: Dictionary = segs[k]
+			var pos: Vector2 = world(sg["from"]).lerp(world(sg["to"]), q if sg["kind"] != "fall" else minf(1.0, q * 1.6))
+			var h: float
+			match sg["kind"]:
+				"fall":
+					h = lerpf(sg["h0"], sg["h1"], q * q)
+				"bounce":
+					h = lerpf(sg["h0"], sg["h1"], q) + sin(q * PI) * 2.5
+				_:
+					h = lerpf(sg["h0"], sg["h1"], _height_curve(q, sg["h0"], sg["h1"]) if sg["h1"] < sg["h0"] else q)
+			if not (sg["kind"] == "bounce" and q >= 0.98):
+				spots.append([pos, h])
+	for b: Vector3i in state.balls:
+		if moving and ends.has(b):
+			continue
+		var c := Vector2i(b.x, b.y)
+		spots.append([world(c), float(state.floor_height(c, b.z))])
+	while _ball_sprites.size() < spots.size():
+		_add_ball_sprite()
+	for i in _ball_sprites.size():
+		var s: StackSprite = _ball_sprites[i]
+		s.force_hidden = i >= spots.size()
+		if s.force_hidden:
+			continue
+		_set_actor(s, spots[i][0], spots[i][1], 0.0)
+		s.draw_bias = _layer_bias(spots[i][0], spots[i][1], 3)
+
+## 動きの合図から、鉄球の道すじを作る。
+func _make_ball_paths() -> void:
+	_ball_paths.clear()
+	for ev in state.events:
+		match ev["t"]:
+			"ball":
+				_ball_paths.append({"segs": [{"from": ev["from"], "to": ev["to"], "h0": float(ev["z0"]) + 0.2,
+					"h1": float(ev["z1"]), "kind": "fall"}], "end": Vector3i(ev["to"].x, ev["to"].y, 0), "cell": ev["to"]})
+			"ball_roll":
+				var path = null
+				for pth in _ball_paths:
+					if pth["end"] != null and pth["cell"] == ev["from"]:
+						path = pth
+				if path == null:
+					path = {"segs": [], "cell": ev["from"], "end": null}
+					_ball_paths.append(path)
+				path["segs"].append({"from": ev["from"], "to": ev["to"], "h0": float(ev["z0"]), "h1": float(ev["z1"]), "kind": ev["kind"]})
+				path["cell"] = ev["to"]
+				path["end"] = Vector3i(ev["to"].x, ev["to"].y, 0)
+			"boss_hit":
+				for pth in _ball_paths:
+					if pth["end"] != null and pth["cell"] == ev["cell"]:
+						var last: Dictionary = pth["segs"][-1]
+						pth["segs"].append({"from": ev["cell"], "to": state.hero, "h0": last["h1"],
+							"h1": float(state.hero_z() + 1), "kind": "bounce"})
+						pth["end"] = null
+	# 落とした所が浮き足場の上なら layer を合わせる
+	for pth in _ball_paths:
+		if pth["end"] == null:
+			continue
+		var c: Vector2i = pth["cell"]
+		for b: Vector3i in state.balls:
+			if b.x == c.x and b.y == c.y:
+				pth["end"] = b
 
 ## 浮き足場のあるマスでは、下をくぐるものは板より先に、上に乗るものは板より後に描く。
 func _layer_bias(pos: Vector2, h: float, normal: int) -> int:
@@ -514,6 +637,8 @@ func click(screen: Vector2, double := false) -> void:
 	if demo:
 		return
 	var hit := enemy_under(screen)
+	var c := cell_under(screen)
+	var ch := state.channel_at(c) if hit < 0 else ""
 	if double and hit >= 0:
 		_pending_click.clear()
 		if selected.has(hit):
@@ -522,13 +647,20 @@ func click(screen: Vector2, double := false) -> void:
 			selected[hit] = true
 		Sfx.play("ui_click")
 		return
+	if double and ch != "":
+		_pending_click.clear()
+		if selected_channels.has(ch):
+			selected_channels.erase(ch)
+		else:
+			selected_channels[ch] = true
+		Sfx.play("ui_click")
+		return
 	if double:
 		return  # 2回目のクリックは、1回目の行動ですんでいる
-	var c := cell_under(screen)
 	var act := click_action(c)
 	if act.is_empty():
 		return
-	if hit >= 0 or state.enemy_at(c, 0) >= 0 or state.enemy_at(c, 1) >= 0:
+	if hit >= 0 or ch != "" or state.enemy_at(c, 0) >= 0 or state.enemy_at(c, 1) >= 0:
 		_pending_click = {"t": CLICK_WAIT, "action": act[0], "dir": act[1]}
 	else:
 		try_action(act[0], act[1])
@@ -539,6 +671,10 @@ func click_action(c: Vector2i) -> Array:
 		return ["drop", -1] if state.can_drop(-1) else []
 	var dir := PuzzleState.DIRS.find(c - state.hero)
 	if dir < 0:
+		# 2マス先：縄で渡れるなら渡る
+		for d in 4:
+			if c == state.hero + PuzzleState.DIRS[d] * PuzzleState.ROPE_DIST and state.can_rope(d):
+				return ["rope", d]
 		return []
 	if state.can_drop(dir):
 		return ["drop", dir]
@@ -573,18 +709,20 @@ func enemy_under(screen: Vector2) -> int:
 func _start_anim(before: PuzzleState) -> void:
 	_hero_segs.clear()
 	_enemy_moves.clear()
-	_ball_fall.clear()
 	_crate_move.clear()
 	_sync_crates()
+	_make_ball_paths()
 	var hero_events: Array = []
 	for ev in state.events:
 		match ev["t"]:
 			"hero", "spring", "teleport":
 				hero_events.append(ev)
 			"enemy":
-				_enemy_moves[ev["i"]] = [ev["from"], ev["to"], float(ev["z0"]), float(ev["z1"])]
-			"ball":
-				_ball_fall = {"from": ev["from"], "to": ev["to"], "h0": float(ev["z0"]) + 0.2, "h1": float(ev["z1"])}
+				if _enemy_moves.has(ev["i"]):  # 1ターンに何マスも進む（大イノシシ）
+					_enemy_moves[ev["i"]][1] = ev["to"]
+					_enemy_moves[ev["i"]][3] = float(ev["z1"])
+				else:
+					_enemy_moves[ev["i"]] = [ev["from"], ev["to"], float(ev["z0"]), float(ev["z1"])]
 			"crate":
 				var to: Vector2i = ev["to"]
 				var on_ground: bool = ev["fall"] == "ground"
@@ -612,11 +750,16 @@ func _start_anim(before: PuzzleState) -> void:
 		elif ev.get("kind", "") == "climb" or ev.get("kind", "") == "ladder":
 			seg["climb"] = true
 			seg["hop"] = 2.0
+		elif ev.get("kind", "") == "rope":
+			seg["hop"] = 10.0
 		elif ev.get("kind", "") == "walk" or ev.get("kind", "") == "push":
 			seg["hop"] = 1.0
 		_hero_segs.append(seg)
 		t += span
-	_anim_dur = STEP_TIME * (1.0 + 0.45 * maxi(0, n - 1))
+	var segs := n
+	for pth in _ball_paths:
+		segs = maxi(segs, pth["segs"].size())
+	_anim_dur = STEP_TIME * (1.0 + 0.45 * maxi(0, segs - 1))
 	_anim_t = 0.0
 	_play_sounds()
 
@@ -633,6 +776,8 @@ func _play_sounds() -> void:
 						pass
 					"push":
 						Sfx.play("push")
+					"rope":
+						Sfx.play("hook")
 					_:
 						Sfx.play("step_grass")
 			"spring":
@@ -640,9 +785,17 @@ func _play_sounds() -> void:
 			"teleport":
 				Sfx.play("teleport")
 			"pickup":
-				Sfx.play("ball_pick" if ev["what"] == "ball" else "item")
+				Sfx.play("ball_pick" if ev["what"] == "ball" else ("skill" if ev["what"] == "shard" else "item"))
 			"ball":
 				Sfx.play("ball_drop")
+			"ball_roll":
+				Sfx.play("roll")
+			"boss_hit":
+				Sfx.play("strike")
+				camera.shake(3.0)
+			"boss_stun":
+				Sfx.play("stomp")
+				camera.shake(2.0)
 			"enemy_die":
 				Sfx.play("enemy_die")
 			"enemy_turn":
@@ -675,12 +828,18 @@ func _process(delta: float) -> void:
 	if _anim_t < 1.0:
 		var before := _anim_t
 		_anim_t = minf(1.0, _anim_t + delta / _anim_dur)
-		if before < 0.75 and _anim_t >= 0.75 and not _ball_fall.is_empty():
-			Sfx.play("ball_land")
-			camera.shake(1.5)
+		if not _ball_paths.is_empty():
+			var n: int = _ball_paths[0]["segs"].size()
+			var land := 0.75 / n
+			if before < land and _anim_t >= land:
+				Sfx.play("ball_land")
+				camera.shake(1.5)
 		if _anim_t >= 1.0:
 			_finish_anim()
 	_place_actors(_anim_t)
+	for g in _ghosts:
+		if is_instance_valid(g):
+			g.sync()
 	if _clear_t >= 0.0:
 		_clear_t += delta
 		_step_confetti(delta)
@@ -695,7 +854,7 @@ func _finish_anim() -> void:
 	_sync_crates()
 	_hero_segs.clear()
 	_enemy_moves.clear()
-	_ball_fall.clear()
+	_ball_paths.clear()
 	_crate_move.clear()
 	if state.result != PuzzleState.Result.PLAYING:
 		if state.result == PuzzleState.Result.DEAD:

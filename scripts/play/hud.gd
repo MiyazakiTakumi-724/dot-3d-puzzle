@@ -2,7 +2,7 @@ class_name PuzzleHud
 extends CanvasLayer
 ## 遊んでいる間の画面の文字：ステージの名前・目標・ターン数・持ち物・操作、クリアとやられたときの窓。
 ## 画面の中央の窓（2026-11-27）：ポイント（Z でいつでも。新しいギミックが出たステージでは初めに出す）と、
-## ヒント（同じステージで2回続けて失敗したときだけ、ヒントのボタンが出る）。
+## ヒント（同じステージで2回続けて失敗したときだけ、ヒントのボタンが出る）、操作の説明（E でいつでも）。
 
 signal next_pressed
 signal retry_pressed
@@ -24,7 +24,8 @@ var _info_box: PanelContainer
 var _info_title: Label
 var _info_text: Label
 var _info_foot: Label
-var _info_kind := ""  # "points" か "hint"
+var _info_kind := ""  # "points"・"hint"・"controls"
+var _controls := ""
 var _points := ""
 var _hint_text := ""
 var _hint_ready := false
@@ -34,6 +35,8 @@ var _panel: PanelContainer
 var _panel_title: Label
 var _panel_stars: Label
 var _panel_text: Label
+## クリアの窓に出す、瞳の記憶（新しく記憶のかけらを持ち帰ったとき）
+var _panel_memory: Label
 var _panel_buttons: HBoxContainer
 var _panel_t := 0.0
 
@@ -45,8 +48,8 @@ func _ready() -> void:
 	add_child(root)
 	_title = _label(root, Vector2(6, 4), true)
 	_goal = _label(root, Vector2(6, 19))
-	_items = _label(root, Vector2(214, 31))
-	_items.size = Vector2(100, 12)
+	_items = _label(root, Vector2(164, 31))
+	_items.size = Vector2(150, 12)
 	_items.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_items.modulate = GOLD
 	_turns = _label(root, Vector2(214, 4), true)
@@ -64,10 +67,12 @@ func _ready() -> void:
 	_hint_button.visible = false
 	_hint_button.pressed.connect(func(): Sfx.play("ui_click"); hint_pressed.emit())
 	root.add_child(_hint_button)
-	_help = _label(root, Vector2(4, 141))
-	_help.size = Vector2(312, 38)
-	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 操作の説明はいつもは出さず、E で画面の中央に出す。右下に小さく案内だけ
+	_help = _label(root, Vector2(164, 166))
+	_help.size = Vector2(152, 12)
+	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = DIM
+	_help.text = "E 操作　Z ポイント"
 	_build_info(root)
 	_build_panel(root)
 
@@ -128,6 +133,13 @@ func _build_panel(root: Control) -> void:
 	_panel_text = UiText.label()
 	_panel_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_panel_text)
+	_panel_memory = UiText.label()
+	_panel_memory.custom_minimum_size = Vector2(230, 0)
+	_panel_memory.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_panel_memory.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_panel_memory.modulate = Color(0.75, 0.9, 1.0)
+	_panel_memory.visible = false
+	v.add_child(_panel_memory)
 	_panel_buttons = HBoxContainer.new()
 	_panel_buttons.add_theme_constant_override("separation", 4)
 	_panel_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -136,26 +148,38 @@ func _build_panel(root: Control) -> void:
 	root.add_child(_panel)
 
 ## ステージのはじめ。show_points なら、ポイントの窓を出す（新しいものが出るステージ）。
-func show_stage(number: int, s: StageData, show_points: bool) -> void:
-	_title.text = "ステージ %d　%s" % [number, s.name]
+## 窓の「選ぶ画面へ」のボタンの名前（カスタムでは一覧へ・作る画面へ）
+var menu_label := "ステージを選ぶ"
+
+## number が数字でなければ（「カスタム」「ためし」）、「ステージ」を付けない。
+func show_stage(number: String, s: StageData, show_points: bool) -> void:
+	_title.text = ("ステージ %s　%s" if number[0].is_valid_int() or number.begins_with("裏") else "%s　%s") % [number, s.name]
 	_points = s.points
 	_hint_text = s.hint
 	set_hint_ready(false)
-	_help.text = help_text(s)
+	_controls = help_text(s)
 	hide_panel()
 	hide_info()
 	if show_points and _points != "":
 		show_info("points")
 
-## 操作の説明（3行）。そのステージで使う操作だけ足す。
+## 操作の説明（E で出す窓）。そのステージで使う操作だけ足す。
 static func help_text(s: StageData) -> String:
 	var kinds := s.kinds()
-	var line1 := "WASD 歩く  Shift 向きだけ  Space 鉄球"
+	var lines := ["WASD・矢印　1マス歩く（1ターン）",
+		"Shift＋方向　向きだけ変える（ターンを使わない）",
+		"Space・となりをクリック　鉄球を落とす"]
 	if kinds.has("platform"):
-		line1 += "  C 降りる"
+		lines.append("C　浮き足場から真下へ降りる")
 	if kinds.has("ladder"):
-		line1 += "  F はしご"
-	return line1 + "\nクリック 鉄球・歩く  ダブルクリック 敵の動き  Tab 全員\n右ドラッグ 回す  X 1手戻す  R やり直し  Z ポイント"
+		lines.append("F　はしごを掛ける")
+	if kinds.has("rope"):
+		lines.append("G　縄で2マス先へ渡る")
+	lines.append("ダブルクリック　敵と仕掛けの動き（Tab で全部）")
+	lines.append("右ドラッグ　回す　ホイール長押し　自由に見る")
+	lines.append("V・ホイール　近く／全体")
+	lines.append("X　1手戻す　R　やり直す　Z　ポイント")
+	return "\n".join(lines)
 
 ## ヒントを出せるようにする（2回続けて失敗したとき）。ヒントのないステージでは出さない。
 func set_hint_ready(on: bool) -> void:
@@ -173,13 +197,14 @@ func toggle_info(kind: String) -> void:
 		show_info(kind)
 
 func show_info(kind: String) -> void:
-	var text := _points if kind == "points" else _hint_text
+	var text: String = {"points": _points, "hint": _hint_text, "controls": _controls}.get(kind, "")
 	if text == "" or (kind == "hint" and not _hint_ready):
 		return
 	_info_kind = kind
-	_info_title.text = "ポイント" if kind == "points" else "ヒント"
+	_info_title.text = {"points": "ポイント", "hint": "ヒント", "controls": "操作"}[kind]
 	_info_text.text = text
-	_info_foot.text = "Z で閉じる" if kind == "points" else "H で閉じる"
+	_info_text.custom_minimum_size = Vector2(270 if kind == "controls" else 230, 0)
+	_info_foot.text = {"points": "Z で閉じる", "hint": "H で閉じる", "controls": "E で閉じる"}[kind]
 	_info_box.visible = true
 	_info_box.reset_size()
 	_info_box.size = _info_box.get_combined_minimum_size()
@@ -196,7 +221,7 @@ func update_state(st: PuzzleState) -> void:
 	var goals := PackedStringArray()
 	for o in st.stage.objectives:
 		if o == "goal":
-			goals.append("旗までたどり着く")
+			goals.append("旗まで行く")
 		elif o == "defeat":
 			goals.append("敵を全員倒す（のこり%d）" % st.alive_count())
 	_goal.text = "目標：" + "・".join(goals)
@@ -205,13 +230,20 @@ func update_state(st: PuzzleState) -> void:
 	_turns.modulate = Color(1, 0.45, 0.4) if left <= 2 else Color.WHITE
 	_best.text = "のこり %d" % maxi(0, left)
 	var items := PackedStringArray()
-	if not st.has_ball:
+	if st.balls_held > 1:
+		items.append("鉄球 ×%d" % st.balls_held)
+	elif not st.has_ball:
 		items.append("鉄球は地面")
+	if st.ropes_held > 0:
+		items.append("縄 ×%d（G で渡る）" % st.ropes_held)
+	if st.shard_got:
+		items.append("記憶のかけら ◆")
 	if st.ladders_held > 0:
 		items.append("はしご ×%d（F で掛ける）" % st.ladders_held)
-	_items.text = "　".join(items)
+	_items.text = "\n".join(items)
 
-func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool) -> void:
+## memory：下に足す言葉（新しく持ち帰った記憶のかけらの記憶など。なければ ""）。
+func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool, memory := "") -> void:
 	_panel_title.text = "クリア！"
 	_panel_title.modulate = GOLD
 	_panel_stars.text = "★".repeat(stars) + "☆".repeat(3 - stars)
@@ -223,11 +255,14 @@ func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next
 	if new_record:
 		lines.append("記録を更新した")
 	_panel_text.text = "\n".join(lines)
-	_set_buttons([["次のステージへ（Enter）", next_pressed] if has_next else ["ステージを選ぶ（Enter）", menu_pressed],
+	_panel_memory.visible = memory != ""
+	_panel_memory.text = memory
+	_set_buttons([["次のステージへ（Enter）", next_pressed] if has_next else [menu_label + "（Enter）", menu_pressed],
 		["もう一度（R）", retry_pressed]])
 	_open_panel()
 
 func show_fail(reason: String) -> void:
+	_panel_memory.visible = false
 	_panel_title.modulate = Color(1, 0.55, 0.5)
 	_panel_stars.text = ""
 	match reason:

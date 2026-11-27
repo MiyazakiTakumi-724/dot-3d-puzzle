@@ -5,10 +5,22 @@ extends CanvasLayer
 
 signal stage_chosen(index: int)
 signal settings_changed
+signal custom_play(id: String)
+signal custom_edit(id: String)
 
 const GOLD := Color("ffd23f")
 const DIM := Color(0.8, 0.83, 0.9)
-const PAGES := ["title", "stages", "codex", "settings"]
+const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "settings"]
+## 基本ルールの説明（初めてスタートを押したときと、ステージを選ぶ画面のボタンから）
+const RULES := [
+	"行動1つで1ターン。敵も1ターンに1歩動く。",
+	"Shift で向きだけ変える・カメラを回すのは、ターンを使わない",
+	"鉄球は、自分より低い敵に落とすと倒せる（同じ高さはだめ）",
+	"1段なら登れて、3段までなら飛び降りられる。",
+	"目標ターン以内にクリアで次が開く。最短の手数なら星3つ。",
+	"X で1手戻す。R で何度でもやり直せる。",
+	"どの面にも「記憶のかけら」が1つ。集めると瞳の記憶が戻る。",
+]
 
 var progress: Progress
 var stage_ids: Array = []
@@ -16,8 +28,19 @@ var page := "title"
 var _root: Control
 var _pages := {}
 var _grid: GridContainer
+## ステージを選ぶ画面で見ている地方
+var region := 0
+var _region_tabs: HBoxContainer
+var _region_info: Label
+var _hidden_row: HBoxContainer
 var _info: Label
 var _codex_grid: GridContainer
+## 図鑑で見ている分類（Codex.GROUPS の番号）
+var codex_group := 0
+var _codex_tabs: HBoxContainer
+var _memory_tabs: HBoxContainer
+var _memory_text: Label
+var memory_region := 0
 var _codex_name: Label
 var _codex_text: Label
 var _codex_group: Label
@@ -39,7 +62,10 @@ func _ready() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(shade)
 	_build_title()
+	_build_rules()
 	_build_stages()
+	_build_memories()
+	_build_custom()
 	_build_codex()
 	_build_settings()
 
@@ -60,6 +86,8 @@ func _text(parent: Control, pos: Vector2, w: float, text: String, large := false
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.modulate = col
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 木に入る前は字の大きさが 16px として測られて広がってしまうので、入ったら幅を戻す
+	l.ready.connect(func(): l.size = Vector2(w, 0))
 	parent.add_child(l)
 	return l
 
@@ -81,62 +109,128 @@ func _back_button(parent: Control) -> void:
 
 func _build_title() -> void:
 	var p := _page("title")
-	_text(p, Vector2(0, 26), 320, "箱庭の鉄球", true, GOLD)
+	_text(p, Vector2(0, 26), 320, "灯りの瞳　箱庭外伝", true, GOLD)
 	_text(p, Vector2(0, 42), 320, "高さと敵の動きを読む、ターン制の箱庭パズル（試作）", false, DIM)
-	_button(p, "スタート", Vector2(120, 66), 80, func(): open("stages"))
-	var custom := _button(p, "カスタム（準備中）", Vector2(120, 86), 80, func(): pass)
-	custom.disabled = true
-	custom.tooltip_text = "ステージを作って公開したり、ほかの人のステージを遊べるモード（まだ遊べません）"
+	_button(p, "スタート", Vector2(120, 66), 80, func(): open("stages" if progress.flags.has("rules") else "rules"))
+	_button(p, "カスタム", Vector2(120, 86), 80, func(): open("custom"))
 	_button(p, "図鑑", Vector2(120, 106), 80, func(): open("codex"))
 	_button(p, "設定", Vector2(120, 126), 80, func(): open("settings"))
 
-# ---- ステージを選ぶ ----
+# ---- 基本ルール ----
+
+func _build_rules() -> void:
+	var p := _page("rules")
+	_text(p, Vector2(0, 8), 320, "基本ルール", true, GOLD)
+	var l := UiText.label()
+	l.position = Vector2(8, 26)
+	l.size = Vector2(304, 128)
+	l.custom_minimum_size = Vector2(304, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.text = "\n".join(RULES.map(func(t): return "・" + t))
+	p.add_child(l)
+	_button(p, "わかった", Vector2(120, 160), 80, func():
+		progress.flags["rules"] = true
+		settings_changed.emit()
+		open("stages"))
+
+# ---- ステージを選ぶ（地方ごと） ----
 
 func _build_stages() -> void:
 	var p := _page("stages")
-	_text(p, Vector2(0, 8), 320, "ステージを選ぶ", true, GOLD)
+	_text(p, Vector2(0, 4), 320, "ステージを選ぶ", true, GOLD)
+	_region_tabs = HBoxContainer.new()
+	_region_tabs.add_theme_constant_override("separation", 2)
+	_region_tabs.position = Vector2(4, 20)
+	p.add_child(_region_tabs)
+	_region_info = _text(p, Vector2(0, 36), 320, "", false, DIM)
 	_grid = GridContainer.new()
 	_grid.columns = 5
 	_grid.add_theme_constant_override("h_separation", 4)
 	_grid.add_theme_constant_override("v_separation", 3)
-	_grid.position = Vector2(26, 28)
+	_grid.position = Vector2(29, 50)
 	p.add_child(_grid)
-	_info = _text(p, Vector2(80, 158), 234, "", false, DIM)
-	_info.size = Vector2(234, 20)
+	_hidden_row = HBoxContainer.new()
+	_hidden_row.add_theme_constant_override("separation", 4)
+	_hidden_row.position = Vector2(29, 113)
+	p.add_child(_hidden_row)
+	_info = _text(p, Vector2(30, 139), 260, "", false, DIM)
+	_info.size = Vector2(260, 22)
 	_back_button(p)
+	_button(p, "瞳の記憶", Vector2(182, 162), 64, func(): open("memories"))
+	_button(p, "基本ルール", Vector2(250, 162), 64, func(): open("rules"))
+
+func _stage_button(id: String, w: float) -> Button:
+	var i := stage_ids.find(id)
+	var b := Button.new()
+	UiText.style_button(b)
+	b.custom_minimum_size = Vector2(w, 28)
+	b.focus_mode = Control.FOCUS_NONE
+	var s := StageData.load_file("res://stages/%s.json" % id)
+	var label := Regions.label(id)
+	var shard := "◆" if progress.shards.has(id) else ""
+	if not Regions.unlocked(progress, id):
+		b.text = "%s\n？" % label
+		b.disabled = true
+	elif progress.cleared(id):
+		var st := Progress.stars(progress.best[id], s.best, s.par)
+		b.text = "%s\n%s%s" % [label, "★".repeat(st) + "☆".repeat(3 - st), shard]
+	else:
+		b.text = "%s\nNEW" % label
+	var boss := s.kinds().any(func(k): return k.begins_with("boss_"))
+	if boss and not b.disabled:
+		b.modulate = Color(1.0, 0.8, 0.75)
+	b.mouse_entered.connect(func(): _info.text = "ステージ %s　%s（%d×%d）\n目標 %dターン%s" % [label, s.name, s.size.x, s.size.y, s.par,
+		"　記憶のかけら ◆" if progress.shards.has(id) else ""])
+	b.pressed.connect(func(): Sfx.play("ui_click"); stage_chosen.emit(i))
+	return b
 
 func _refresh_stages() -> void:
-	for c in _grid.get_children():
+	for c in _region_tabs.get_children():
 		c.free()
-	var total := 0
-	for i in stage_ids.size():
-		var id: String = stage_ids[i]
+	var names: Array = Regions.LIST.map(func(r): return r["name"]) + Regions.LATER
+	for r in names.size():
 		var b := Button.new()
 		UiText.style_button(b)
-		b.custom_minimum_size = Vector2(50, 28)
+		b.custom_minimum_size = Vector2(56, 0)
 		b.focus_mode = Control.FOCUS_NONE
-		var open_ := progress.unlocked(stage_ids, i)
-		var s := StageData.load_file("res://stages/%s.json" % id)
-		if not open_:
-			b.text = "%d\n？" % (i + 1)
-			b.disabled = true
-		elif progress.cleared(id):
-			var st := Progress.stars(progress.best[id], s.best, s.par)
-			total += st
-			b.text = "%d\n%s" % [i + 1, "★".repeat(st) + "☆".repeat(3 - st)]
-		else:
-			b.text = "%d\nNEW" % (i + 1)
-		b.mouse_entered.connect(func(): _info.text = "ステージ %d　%s（%d×%d）\n目標 %dターン" % [i + 1, s.name, s.size.x, s.size.y, s.par])
-		b.pressed.connect(func(): Sfx.play("ui_click"); stage_chosen.emit(i))
-		_grid.add_child(b)
-	_info.text = "★ %d / %d" % [total, stage_ids.size() * 3]
+		var open_ := Regions.region_open(progress, r)
+		b.text = names[r] if open_ else "？？？"
+		b.disabled = not open_
+		if r == region:
+			b.modulate = GOLD
+		b.pressed.connect(func(): Sfx.play("ui_click"); region = r; _refresh_stages())
+		_region_tabs.add_child(b)
+	for c in _grid.get_children():
+		c.free()
+	for c in _hidden_row.get_children():
+		c.free()
+	var reg: Dictionary = Regions.LIST[region]
+	var total := 0
+	for id in reg["stages"]:
+		_grid.add_child(_stage_button(id, 50))
+		if progress.cleared(id):
+			var s := StageData.load_file("res://stages/%s.json" % id)
+			total += Progress.stars(progress.best[id], s.best, s.par)
+	var shards := Regions.shard_count(progress, region)
+	for k in reg["hidden"].size():
+		var id: String = reg["hidden"][k]
+		var b := _stage_button(id, 128)
+		if b.disabled:
+			b.text = "%s\n記憶のかけら %d つで開く" % [Regions.label(id), reg["need"][k]]
+		_hidden_row.add_child(b)
+	_region_info.text = "地方%d　%s　　★ %d / 30　　記憶のかけら ◆ %d / 10" % [region + 1, reg["name"], total, shards]
+	_info.text = ""
 
 # ---- 図鑑 ----
 
 func _build_codex() -> void:
 	var p := _page("codex")
 	_text(p, Vector2(0, 6), 320, "図鑑", true, GOLD)
-	_text(p, Vector2(4, 20), 168, "遊んだステージに出てきたもの", false, DIM)
+	_codex_tabs = HBoxContainer.new()
+	_codex_tabs.add_theme_constant_override("separation", 1)
+	_codex_tabs.position = Vector2(6, 20)
+	p.add_child(_codex_tabs)
 	_codex_grid = GridContainer.new()
 	_codex_grid.columns = 3
 	_codex_grid.add_theme_constant_override("h_separation", 3)
@@ -171,10 +265,24 @@ func _build_codex() -> void:
 	_back_button(p)
 
 func _refresh_codex() -> void:
+	for c in _codex_tabs.get_children():
+		c.free()
+	for g in Codex.GROUPS.size():
+		var t := Button.new()
+		UiText.style_button(t)
+		t.text = Codex.GROUPS[g]
+		t.custom_minimum_size = Vector2(30, 0)
+		t.focus_mode = Control.FOCUS_NONE
+		if g == codex_group:
+			t.modulate = GOLD
+		t.pressed.connect(func(): Sfx.play("ui_click"); codex_group = g; _refresh_codex())
+		_codex_tabs.add_child(t)
 	for c in _codex_grid.get_children():
 		c.free()
 	var first := ""
 	for id in Codex.ENTRIES:
+		if Codex.group(id) != codex_group:
+			continue
 		var b := Button.new()
 		UiText.style_button(b)
 		b.custom_minimum_size = Vector2(54, 0)
@@ -211,6 +319,8 @@ func _show_entry(id: String) -> void:
 	s.set_model(model)
 	if ["slime", "archer", "boar"].has(id):
 		s.voxel_scale = EnemyModels.DRAW_SCALE
+	elif id.begins_with("boss_"):
+		s.voxel_scale = EnemyModels.DRAW_SCALE * PuzzleBoard.BOSS_SCALE
 	s.outline_color = PuzzleBoard.OUTLINE
 	s.always_redraw = true
 	s.world_pos = Vector2.ZERO
@@ -244,11 +354,106 @@ static func codex_model(id: String) -> VoxelModel:
 			return PuzzleProps.crate()
 		"slime", "archer", "boar":
 			return EnemyModels.model(PuzzleBoard.enemy_kind(id))
+		"boss_boar", "boss_archer":
+			return EnemyModels.model(PuzzleBoard.enemy_kind(id.trim_prefix("boss_")))
+		"slope":
+			return PuzzleProps.slope()
+		"magnet":
+			return PuzzleProps.magnet(true)
+		"rope", "spare", "shard":
+			return PuzzleProps.item_model(id)
 		"ironball":
 			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
 		"ladder":
 			return PuzzleProps.ladder_item()
 	return null
+
+# ---- カスタム ----
+
+var _custom_list: VBoxContainer
+
+func _build_custom() -> void:
+	var p := _page("custom")
+	_text(p, Vector2(0, 4), 320, "カスタム", true, GOLD)
+	_text(p, Vector2(0, 20), 320, "作ったステージ（新しい順）。ほかの人の面は公開の準備中。", false, DIM)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(20, 36)
+	scroll.size = Vector2(280, 122)
+	scroll.custom_minimum_size = Vector2(280, 122)
+	scroll.clip_contents = true
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(scroll)
+	_custom_list = VBoxContainer.new()
+	_custom_list.add_theme_constant_override("separation", 2)
+	scroll.add_child(_custom_list)
+	_back_button(p)
+	_button(p, "作る", Vector2(250, 162), 64, func(): custom_edit.emit(""))
+
+func _refresh_custom() -> void:
+	for c in _custom_list.get_children():
+		c.free()
+	var list := CustomStages.list()
+	if list.is_empty():
+		var l := UiText.label()
+		l.text = "まだない。「作る」から作ってみよう。"
+		l.modulate = DIM
+		_custom_list.add_child(l)
+	for item in list:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 3)
+		var l := UiText.label()
+		var mine: String = "　自分 %dターン" % progress.best["custom/" + item["id"]] if progress.best.has("custom/" + item["id"]) else ""
+		l.text = "%s（%d×%d）最短 %d%s" % [item["name"], item["size"], item["size"], item["best"], mine]
+		l.custom_minimum_size = Vector2(196, 0)
+		l.clip_text = true
+		row.add_child(l)
+		var id: String = item["id"]
+		_button(row, "遊ぶ", Vector2.ZERO, 36, func(): custom_play.emit(id))
+		_button(row, "直す", Vector2.ZERO, 36, func(): custom_edit.emit(id))
+		_custom_list.add_child(row)
+
+# ---- 瞳の記憶 ----
+
+func _build_memories() -> void:
+	var p := _page("memories")
+	_text(p, Vector2(0, 4), 320, "瞳の記憶", true, GOLD)
+	_memory_tabs = HBoxContainer.new()
+	_memory_tabs.add_theme_constant_override("separation", 2)
+	_memory_tabs.position = Vector2(6, 20)
+	p.add_child(_memory_tabs)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(14, 38)
+	scroll.size = Vector2(296, 120)
+	scroll.custom_minimum_size = Vector2(296, 120)
+	scroll.clip_contents = true
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(scroll)
+	_memory_text = UiText.label()
+	_memory_text.custom_minimum_size = Vector2(284, 0)
+	_memory_text.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	scroll.add_child(_memory_text)
+	_button(p, "もどる（Esc）", Vector2(6, 162), 70, func(): open("stages"))
+
+func _refresh_memories() -> void:
+	for c in _memory_tabs.get_children():
+		c.free()
+	for r in Regions.LIST.size():
+		var b := Button.new()
+		UiText.style_button(b)
+		b.custom_minimum_size = Vector2(60, 0)
+		b.focus_mode = Control.FOCUS_NONE
+		var open_ := Regions.region_open(progress, r)
+		b.text = Regions.LIST[r]["name"] if open_ else "？？？"
+		b.disabled = not open_
+		if r == memory_region:
+			b.modulate = GOLD
+		b.pressed.connect(func(): Sfx.play("ui_click"); memory_region = r; _refresh_memories())
+		_memory_tabs.add_child(b)
+	var n := Regions.shard_count(progress, memory_region)
+	var lines := [Memories.intro(memory_region), ""]
+	for k in range(1, 11):
+		lines.append(("%d. " % k) + (Memories.scene(memory_region, k) if k <= n else "？？？（記憶のかけらを集めると戻る）"))
+	_memory_text.text = "\n".join(lines)
 
 # ---- 設定 ----
 
@@ -262,7 +467,7 @@ func _build_settings() -> void:
 		_sfx_buttons.append(b)
 	_text(p, Vector2(40, 82), 70, "全画面", false, DIM)
 	_full_button = _button(p, "", Vector2(120, 80), 64, func(): progress.fullscreen = not progress.fullscreen; _apply_settings())
-	var note := _text(p, Vector2(0, 110), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面の下に出る。", false, DIM)
+	var note := _text(p, Vector2(0, 110), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
 	note.size = Vector2(320, 26)
 	_back_button(p)
 
@@ -287,10 +492,19 @@ func open(name: String) -> void:
 	match name:
 		"stages":
 			_refresh_stages()
+		"memories":
+			_refresh_memories()
+		"custom":
+			_refresh_custom()
 		"codex":
 			_refresh_codex()
 		"settings":
 			_refresh_settings()
+
+## 今のページを書き直す（設定が外から変わったとき）。
+func refresh() -> void:
+	if visible:
+		open(page)
 
 func close() -> void:
 	visible = false
@@ -299,7 +513,7 @@ func close() -> void:
 func back() -> bool:
 	if page == "title":
 		return false
-	open("title")
+	open("stages" if page == "memories" else "title")
 	return true
 
 func _process(delta: float) -> void:

@@ -30,7 +30,7 @@ func test_every_solution_clears_in_best_turns_and_par_is_a_bit_looser():
 		var p := PuzzleSolver.replay(s, s.solution)
 		assert_eq(p.result, PuzzleState.Result.CLEARED, "%s の手順でクリアできる" % n)
 		assert_eq(p.turn, s.best, "%s の手順の長さが best" % n)
-		assert_eq(s.par, PuzzleSolver.par_for(s.best), "%s の目標ターン数" % n)
+		assert_eq(s.par, PuzzleSolver.par_for(s.best, s.shard_solution.size()), "%s の目標ターン数" % n)
 
 func test_small_stages_best_is_the_shortest():
 	for n in _names():
@@ -62,3 +62,14 @@ func test_first_five_are_small_and_later_ones_use_natural_height():
 			for h in row:
 				hs[h] = true
 		assert_gte(hs.size(), 3, "%s は高さが3種類以上（自然な地形）" % names[i])
+
+func test_hidden_stages_clear_with_their_solution():
+	for id in Regions.all_ids():
+		if not Regions.is_hidden(id):
+			continue
+		var s := StageData.load_file("res://stages/%s.json" % id)
+		var p := PuzzleSolver.replay(s, s.solution)
+		assert_eq(p.result, PuzzleState.Result.CLEARED, "%s の手順でクリアできる" % id)
+		assert_eq(p.turn, s.best, "%s の手順の長さが best" % id)
+		assert_eq(s.par, PuzzleSolver.par_for(s.best), "%s の目標ターン数" % id)
+		assert_ne(s.points, "", "%s にポイントがある" % id)

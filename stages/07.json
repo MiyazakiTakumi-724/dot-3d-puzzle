@@ -3,9 +3,10 @@
   "points": "射手：決まったターンごとに前へ弾を撃つ（撃つ前のターンは、弾の通る所が赤く光る）。弾は射手と同じ高さのものに当たり、低い所は越える。\n水晶：弾が当たるたびに、同じ色の仕掛けが切りかわる。鉄球は弾を止める。",
   "hint": "弾が水晶に当たって門が開いたら、鉄球で弾を止める。すると門は開いたままになる。",
   "objectives": ["goal"],
-  "par": 12,
+  "par": 14,
   "best": 9,
   "solution": ["E", "S", "S", "drop:W", "E", "S", "S", "S", "S"],
+  "shard_solution": ["S", "W", "W", "E", "E", "E", "S", "drop:W", "E", "S", "S", "S", "S"],
   "start_dir": "S",
   "theme": "grass",
   "heights": [
@@ -31,6 +32,7 @@
     {"type": "crystal", "cell": [6, 2], "channel": "a"},
     {"type": "gate", "cell": [4, 3], "channel": "a"},
     {"type": "gate", "cell": [4, 4], "channel": "a"},
-    {"type": "gate", "cell": [4, 5], "channel": "a"}
+    {"type": "gate", "cell": [4, 5], "channel": "a"},
+    {"type": "item", "cell": [0, 1], "kind": "shard"}
   ]
 }

@@ -6,6 +6,7 @@
   "par": 22,
   "best": 17,
   "solution": ["N", "N", "E", "E", "E", "E", "E", "S", "S", "S", "E", "N", "N", "N", "N", "N", "N"],
+  "shard_solution": ["N", "N", "E", "E", "N", "E", "S", "S", "S", "W", "S", "E", "E", "E", "E", "N", "N", "N", "N", "N", "N"],
   "start_dir": "S",
   "theme": "grass",
   "heights": [
@@ -28,6 +29,7 @@
   ],
   "entities": [
     {"type": "crate", "cells": [[2, 3]]},
-    {"type": "crate", "cells": [[6, 5]]}
+    {"type": "crate", "cells": [[6, 5]]},
+    {"type": "item", "cell": [3, 5], "kind": "shard"}
   ]
 }

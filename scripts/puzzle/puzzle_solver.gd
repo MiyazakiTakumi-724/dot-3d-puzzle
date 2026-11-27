@@ -5,11 +5,13 @@ extends RefCounted
 
 ## 試す行動（行動の名前と向き。drop の -1 は浮き足場から真下へ、descend は真下へ降りる）。
 const ACTIONS := [["move", 0], ["move", 1], ["move", 2], ["move", 3], ["drop", 0], ["drop", 1], ["drop", 2], ["drop", 3],
-	["drop", -1], ["descend", -1], ["ladder", 0], ["ladder", 1], ["ladder", 2], ["ladder", 3]]
+	["drop", -1], ["descend", -1], ["ladder", 0], ["ladder", 1], ["ladder", 2], ["ladder", 3],
+	["rope", 0], ["rope", 1], ["rope", 2], ["rope", 3]]
 const DIR_NAMES := ["N", "E", "S", "W"]
 
 ## 返り値：{"turns": 最短の手数（解けなければ -1）, "moves": [[行動, 向き], ...], "states": 調べた局面の数}
-static func solve(stage: StageData, max_states := 3000000) -> Dictionary:
+## need_shard が true なら、記憶のかけらを拾ってからのクリアだけを数える。
+static func solve(stage: StageData, max_states := 3000000, need_shard := false) -> Dictionary:
 	var par := stage.par
 	stage.par = 0
 	var start := PuzzleState.create(stage)
@@ -32,7 +34,7 @@ static func solve(stage: StageData, max_states := 3000000) -> Dictionary:
 				if not t.act(a[0], a[1], -1):
 					continue
 				count += 1
-				if t.result == PuzzleState.Result.CLEARED:
+				if t.result == PuzzleState.Result.CLEARED and (t.shard_got or not need_shard):
 					var moves: Array = [a]
 					var n: int = item[1]
 					while n > 0:
@@ -42,6 +44,8 @@ static func solve(stage: StageData, max_states := 3000000) -> Dictionary:
 					return {"turns": t.turn, "moves": moves, "states": count}
 				if t.result != PuzzleState.Result.PLAYING:
 					continue
+				if not need_shard and t.shard_got:
+					t.shard_got = false  # かけらはどうでもよいので、同じ局面にまとめる
 				var k := t.key()
 				if seen.has(k):
 					continue
@@ -57,7 +61,10 @@ static func solve(stage: StageData, max_states := 3000000) -> Dictionary:
 static func _useful_actions(stage: StageData) -> Array:
 	var platform := false
 	var ladder := false
+	var rope := false
 	for e in stage.entities:
+		if e["type"] == "item" and e.get("kind", "") == "rope":
+			rope = true
 		if e["type"] == "platform":
 			platform = true
 		if e["type"] == "item" and e.get("kind", "") == "ladder":
@@ -67,6 +74,8 @@ static func _useful_actions(stage: StageData) -> Array:
 		if (a[0] == "descend" or (a[0] == "drop" and a[1] < 0)) and not platform:
 			continue
 		if a[0] == "ladder" and not ladder:
+			continue
+		if a[0] == "rope" and not rope:
 			continue
 		out.append(a)
 	return out
@@ -82,13 +91,16 @@ static func _possible(s: PuzzleState, a: Array) -> bool:
 			return s.can_ladder(a[1])
 		"descend":
 			return s.can_descend()
+		"rope":
+			return s.can_rope(a[1])
 	return false
 
 ## 目標ターン数：最短 + 最短の25%（切り上げ）、少なくとも +2（docs/design.md 1章）。
-static func par_for(best: int) -> int:
-	return best + maxi(2, ceili(best * 0.25))
+## 記憶のかけらを拾う最短（shard_best）が目標を超えるときは、それより1ターン多くする（かけらも目標の中で取れるように）。
+static func par_for(best: int, shard_best := 0) -> int:
+	return maxi(best + maxi(2, ceili(best * 0.25)), shard_best + 1 if shard_best > 0 else 0)
 
-## 行動を文字にする（"N"・"drop:E"・"drop:down"・"ladder:S"・"descend"）。ステージの solution と画面の確認の --moves の形。
+## 行動を文字にする（"N"・"drop:E"・"drop:down"・"ladder:S"・"rope:E"・"descend"）。ステージの solution と画面の確認の --moves の形。
 static func encode(action: String, dir: int) -> String:
 	if action == "descend":
 		return "descend"

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の、ターン制の箱庭パズル「箱庭の鉄球（仮）」。Godot 4.7 / GDScript。Steamでのリリースを目指す。
+sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の、ターン制の箱庭パズル「灯りの瞳 箱庭外伝」（2026-11-27 にユーザーが決めた名前。前は「箱庭の鉄球（仮）」）。Godot 4.7 / GDScript。Steamでのリリースを目指す。
 開発者は1人で、ゲーム制作は初めて。ユーザーとのやり取りは日本語で行う。
 アクションゲーム「灯りの瞳」（GitHub の MiyazakiTakumi-724/dot-3d-game）の描画・主人公・敵・小物・効果音・フォントを流用している。
 
@@ -8,15 +8,18 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 
 - `docs/design.md`：ルール・ギミック・ステージのデータの形・操作。ここを正とする。【提案】はユーザーの承認がまだない。
 
-## 現状（2026-11-27 試作1 ＋ 遊んでみての直し1回目）
+## 現状（2026-11-27 試作1 ＋ 遊んでみての直し2回）
 
-- ステージ20面（`stages/01.json`〜`20.json`、6×6〜12×12）。1〜5面はやさしい練習、6面からだんだん難しく広く、自然な地形に。
-  目標は「旗まで」「敵を全員倒す」。目標ターン数以内にクリアすると次が開く。星3つは最短の手数。
-- ギミック：押し板・水晶・動く床・門（閉じるときに中にいるとやられる）・ワープ床・ジャンプ台・崩れる床・浮き足場（C で降りる）・木の箱・氷・鏡・水・はしご。幻の橋は消した。
-- 敵：スライム・射手（回る見張りもある）・イノシシ。ダブルクリック・Tab でこれからの動きを出す（数字なし、かぶる所は赤、矢印は横にずらす）。
-- ポイント（Z、画面の中央。新しいものが出る面ではじめに出す）とヒント（同じ面で2回続けて失敗するとボタンが出る、H）。
-- はじめの画面（スタート・カスタム（準備中）・図鑑・設定）。図鑑は遊んだ面に出てきたもの。
-- テストはGUTで58件、すべて通る（30秒ほど）。
+- 地方（`Regions`）：5地方×10面の予定で、今は地方1「はじまりの草原」（`stages/01`〜`10`）と地方2「見張りの丘」（`11`〜`20`）。10面ごとにぬし（10 大イノシシ・20 塔の射手長）。
+  裏ステージは `stages/hidden/`（地方ごとに2つ、記憶のかけら5つ・10個で開く）。`stages/later/` は地方3から使う予定の面（読み込まない）。
+- どの本編の面にも記憶のかけら（道具の shard、寄り道の先）。持ち帰った数だけ瞳の記憶（`Memories`、地方ごとに10）が戻る。
+- ギミック：押し板・水晶・動く床・門・ワープ床・ジャンプ台・崩れる床・浮き足場・木の箱・氷・鏡・水・はしご・坂・磁石・縄・予備の鉄球。
+- 敵：スライム・射手・イノシシ、ぬし（`boss: true`、体力。鉄球ははね返って手元に戻る）。射手の頭の上の丸で撃つまでのターン。
+- 浮き足場の下の物はふちの線だけ見える（`PlatformGhost`）。門と仕掛けのつながりは点線（ダブルクリック・Tab）。ホイール長押しで自由に見る。E で操作の説明。
+- はじめの画面（スタート・カスタム・図鑑・設定）。初めてのスタートで基本ルール。図鑑は敵・ギミック・地形・アイテムのタブ。
+- カスタム：作る画面（`StageEditor`・`StageEdit`）・ためしてクリアしたターン数が最短・`user://custom/` に保存・一覧。
+- 全画面 1920×1080 がはじめ（F11）。
+- テストはGUTで88件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -24,14 +27,18 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 ./run_tests.sh                      # 全テスト（GUT、headless）
 ./run_tests.sh test_puzzle_state.gd # 1ファイルだけ
 godot --headless -s tools/solve.gd          # 全ステージを解いて、最短の手数と目標ターン数の案を出す
-godot --headless -s tools/solve.gd -- 04    # 1面だけ。手順も出す
+godot --headless -s tools/solve.gd -- 04    # 1面だけ。手順も出す（記憶のかけらを取る最短も）
+godot --headless -s tools/solve.gd -- --dir=hidden   # 裏ステージ
+godot --headless -s tools/solve.gd -- 16 --shard-only --write --max=8000000   # かけらの手順だけ（広い面。1局面でおよそ1KB使う）
 ```
 
 - 画面の確認（クラウドでは `xvfb-run -a godot --path . --rendering-driver opengl3 ...`）：
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
   （`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
-  `--menu`（`=stages`・`=codex`・`=settings`）はじめの画面、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--hint` ヒントの窓）
-- `tools/solve.gd -- 05 --write` は最短の手数・目標ターン数・最短の手順（solution）をステージの JSON に書く。広い面は数十秒かかるので、いくつかに分けて並べて走らせる。
+  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`）はじめの画面、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
+  `--edit` 作る画面、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方）
+- `tools/solve.gd -- 05 --write` は最短の手数・目標ターン数・最短の手順（solution）と、かけらを取る最短の手順（shard_solution）をステージの JSON に書く。
+  広い面は数十秒〜数分かかるので、いくつかに分けて並べて走らせる。状態が300万を超えると止まって「解けない」と出るので、そのときは面をせまくする（降りられない深い谷にするなど）。
 
 ## 構成
 
@@ -40,15 +47,20 @@ scripts/puzzle/  パズルのルール（RefCounted、描画に依存しない�
   stage_data.gd      ステージの JSON の読み書き（to_dict と from_dict が往復する。後でステージを作るモードに使う）。kinds は図鑑の id
   puzzle_state.gd    局面と1ターンのルール（move・drop・ladder・descend → 敵が歩く → 射手が撃つ → 判定）。layer 0 は地面、1 は浮き足場。
                      箱（crates、積める）・氷・鏡・イノシシ・門に挟まる。events は描画用（z0・z1 は高さ）。preview は敵のこれから
-  puzzle_solver.gd   幅優先で最短の手数を出す（親をたどって手順も出す）。par_for が目標ターン数。encode・decode・replay は手順の文字
-  progress.gd        クリアの記録・図鑑で見たもの（seen）・設定（効果音・全画面）。user://progress.json。開いているステージ、星
+  puzzle_solver.gd   幅優先で最短の手数を出す（親をたどって手順も出す。need_shard でかけらを取る最短）。par_for が目標ターン数。encode・decode・replay は手順の文字
+  regions.gd         地方（10面ずつ・裏ステージ・開く条件・次のステージ・番号の表示）
+  memories.gd        瞳の記憶（地方ごとの言葉）。【提案】
+  stage_edit.gd      カスタムのステージを道具で書きかえる（作る画面のルール）。custom_stages.gd は保存と一覧
+  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面）。user://progress.json。星
   codex.gd           図鑑の一覧（id → 分類・名前・説明）
 scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
   board.gd           地形（Terrain）・小物・主人公・敵・鉄球を置き、動きを見せる。入力は try_action / click
   board_overlay.gd   敵の動き・射手が次に撃つ所・弾・カーソルの下のマス・主人公の頭の上の印
   hud.gd             ステージの名前・目標・ターン数・操作・ポイントとヒントの窓（画面の中央）・クリアとやられたときの窓
-  menus.gd           はじめの画面・ステージを選ぶ・図鑑（回る模型）・設定
-  puzzle_props.gd    パズルだけの小物（旗・ワープ床・ジャンプ台・はしご・ひび・動く床・紙吹雪）
+  menus.gd           はじめの画面・基本ルール・ステージを選ぶ（地方のタブ）・瞳の記憶・カスタムの一覧・図鑑（分類のタブ、回る模型）・設定
+  editor.gd          カスタムの作る画面（道具・広さ・目標・ためす・保存）
+  platform_ghost.gd  浮き足場の下の物を、板の上からふちの線で見せる（CanvasGroup とシェーダー）
+  puzzle_props.gd    パズルだけの小物（旗・ワープ床・ジャンプ台・はしご・縄・記憶のかけら・坂・磁石・ひび・動く床・紙吹雪）
   main.gd            はじめの画面と遊ぶ画面の切りかえ、操作、カメラ、2回続けての失敗、画面の確認の引数
 stages/          ステージのデータ（docs/design.md 6章）
 scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲームから写したもの（Terrain・HeroModel・EnemyModels・Props など）。

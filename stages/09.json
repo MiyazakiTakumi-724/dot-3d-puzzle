@@ -3,9 +3,10 @@
   "points": "崩れる床：一度離れると崩れて穴になる（ひびのある床）。同じ所は二度と通れない。\n穴の上を走ったイノシシは落ちる。",
   "hint": "イノシシの走る列のひびの床に乗って、すぐ離れる。穴があくと、イノシシは次に通ったとき落ちる。",
   "objectives": ["defeat"],
-  "par": 12,
+  "par": 17,
   "best": 9,
   "solution": ["E", "S", "S", "S", "W", "W", "drop:S", "S", "drop:S"],
+  "shard_solution": ["E", "S", "S", "S", "W", "W", "S", "drop:S", "S", "N", "N", "E", "E", "E", "E", "E"],
   "start_dir": "S",
   "theme": "grass",
   "heights": [
@@ -31,6 +32,7 @@
   "entities": [
     {"type": "boar", "cell": [5, 3], "dir": "W"},
     {"type": "boar", "cell": [3, 6], "dir": "E"},
-    {"type": "crumble", "cells": [[4, 3], [2, 6]]}
+    {"type": "crumble", "cells": [[4, 3], [2, 6]]},
+    {"type": "item", "cell": [7, 4], "kind": "shard"}
   ]
 }

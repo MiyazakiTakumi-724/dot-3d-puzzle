@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 
-config/name="箱庭の鉄球（仮）"
+config/name="灯りの瞳 箱庭外伝"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HakoniwaPuzzle"
 run/main_scene="res://scenes/main.tscn"
@@ -13,8 +13,8 @@ config/features=PackedStringArray("4.7")
 
 window/size/viewport_width=640
 window/size/viewport_height=360
-window/size/window_width_override=1280
-window/size/window_height_override=720
+window/size/window_width_override=1920
+window/size/window_height_override=1080
 window/stretch/mode="viewport"
 window/stretch/scale_mode="integer"
 

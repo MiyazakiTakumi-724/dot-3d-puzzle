@@ -10,11 +10,17 @@ var best := {}  # id -> int
 var seen := {}
 ## 設定：効果音の大きさ（0 なし〜3 大、Sfx.level）・全画面
 var sfx := 2
-var fullscreen := false
+var fullscreen := true
+## 見たもの・したこと（"rules"：基本ルールの説明を見た、"scene_N"：話の場面を見た など）
+var flags := {}
+## 記憶のかけらを取ったステージ（id -> true）
+var shards := {}
 
 func load_file(path := PATH) -> void:
 	best = {}
 	seen = {}
+	flags = {}
+	shards = {}
 	if not FileAccess.file_exists(path):
 		return
 	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -24,12 +30,17 @@ func load_file(path := PATH) -> void:
 		for k in d.get("seen", []):
 			seen[k] = true
 		sfx = int(d.get("sfx", 2))
-		fullscreen = bool(d.get("fullscreen", false))
+		fullscreen = bool(d.get("fullscreen", true))
+		for k in d.get("flags", []):
+			flags[k] = true
+		for k in d.get("shards", []):
+			shards[k] = true
 
 func save_file(path := PATH) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"best": best, "seen": seen.keys(), "sfx": sfx, "fullscreen": fullscreen}, "  "))
+		f.store_string(JSON.stringify({"best": best, "seen": seen.keys(), "sfx": sfx, "fullscreen": fullscreen,
+			"flags": flags.keys(), "shards": shards.keys()}, "  "))
 
 ## ステージに出てくるもののうち、まだ図鑑にないもの。
 func new_kinds(kinds: Array) -> Array:

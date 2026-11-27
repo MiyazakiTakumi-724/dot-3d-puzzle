@@ -4,13 +4,17 @@ extends Node2D
 ## 画面の確認：`godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
 ## （`--select=0` で0番の敵の動きを出す、`--routes` で全員、`--far` で全体、`--points` でポイントの窓、`--hint` でヒントの窓、
 ##  `--menu`（`=stages`・`=codex`・`=settings`）ではじめの画面、`--frames=30` で写すまでのフレーム、
-##  `--solve` で最短の手順を全部進める、`--unlock` ですべて開ける、`--seen` で図鑑をすべて見たことにする。
+##  `--solve` で最短の手順を全部進める（`--solve=shard` は記憶のかけらを取る手順）、`--unlock` ですべて開ける、`--seen` で図鑑をすべて見たことにする。
 ##  写すときは記録を読まず、保存もしない）
 
 var camera: StackCamera
 var board: PuzzleBoard
 var hud: PuzzleHud
 var menus: PuzzleMenus
+var editor: StageEditor
+## 遊び方："" は本編、"edit" は作る画面、"test" は作ったステージをためす、"custom" はカスタムのステージを遊ぶ
+var mode := ""
+var custom_id := ""
 var progress := Progress.new()
 var stage_ids: Array = []
 var current := 0
@@ -19,6 +23,10 @@ var _shot_path := ""
 var zoomed_in := true
 ## 同じステージで続けて失敗した数（2回でヒントを出せる）
 var _fails := 0
+## ホイールを押している間は自由に見る（ドラッグで動かす・回す）。離すと元のカメラに戻る
+var _free_look := false
+var _free_angle := 0.0
+var _free_pan := Vector2.ZERO
 
 ## 8×8 より広いステージは、はじめは全体を見る。
 static func near_default(s: StageData) -> bool:
@@ -52,9 +60,9 @@ func _ready() -> void:
 	hud.next_pressed.connect(_next_stage)
 	hud.retry_pressed.connect(_retry)
 	hud.undo_pressed.connect(_undo)
-	hud.menu_pressed.connect(show_menu.bind("stages"))
+	hud.menu_pressed.connect(_to_menu)
 	hud.hint_pressed.connect(func(): hud.toggle_info("hint"))
-	stage_ids = _find_stages()
+	stage_ids = Regions.all_ids()
 	if not _screenshot_mode():
 		progress.load_file()
 	menus = PuzzleMenus.new()
@@ -62,6 +70,16 @@ func _ready() -> void:
 	menus.stage_ids = stage_ids
 	add_child(menus)
 	menus.stage_chosen.connect(start_stage)
+	menus.custom_play.connect(play_custom)
+	menus.custom_edit.connect(open_editor)
+	editor = StageEditor.new()
+	editor.progress = progress
+	editor.board = board
+	editor.visible = false
+	add_child(editor)
+	editor.test_requested.connect(_test_custom)
+	editor.saved.connect(func(): show_menu("custom"))
+	editor.closed.connect(func(): show_menu("custom"))
 	menus.settings_changed.connect(_on_settings)
 	StackCamera.apply_pixel_scale(self)
 	PuzzleBoard.warm_models()
@@ -75,11 +93,6 @@ func _screenshot_mode() -> bool:
 		if a.begins_with("--screenshot"):
 			return true
 	return false
-
-static func _find_stages() -> Array:
-	var names := Array(DirAccess.open("res://stages").get_files()).filter(func(n): return n.ends_with(".json"))
-	names.sort()
-	return names.map(func(n): return n.get_basename())
 
 func _on_settings(save := true) -> void:
 	Sfx.level = progress.sfx
@@ -101,11 +114,13 @@ func _load_stage(i: int, show_points := false) -> void:
 	camera.angle = 0.0
 	camera.focus = board.center()
 	camera.focus_height = 8.0
-	hud.show_stage(i + 1, s, show_points)
+	hud.show_stage(Regions.label(stage_ids[i]), s, show_points)
+	hud.menu_label = "ステージを選ぶ"
 	hud.set_hint_ready(_fails >= 2)
 	hud.update_state(board.state)
 
 func start_stage(i: int) -> void:
+	mode = ""
 	var s := StageData.load_file("res://stages/%s.json" % stage_ids[i])
 	var fresh := progress.new_kinds(s.kinds())
 	progress.mark_seen(s.kinds())
@@ -124,11 +139,14 @@ func start_stage(i: int) -> void:
 
 ## はじめの画面（page：title・stages・codex・settings）。後ろで1面の箱庭を回す。
 func show_menu(page := "title") -> void:
+	mode = ""
+	editor.visible = false
 	zoomed_in = false
 	set_zoom(true)
 	_load_stage(0 if page == "title" else current)
 	board.demo = true
 	hud.visible = false
+	menus.region = maxi(0, Regions.region_of(stage_ids[current]))
 	menus.open(page)
 
 func _on_changed() -> void:
@@ -143,11 +161,28 @@ func _on_finished(result: int) -> void:
 	var st := board.state
 	if result == PuzzleState.Result.CLEARED:
 		_fails = 0
-		var record := progress.record(stage_ids[current], st.turn)
+		if mode == "test":
+			editor.on_cleared(st.turn)
+			# ためすときは目標ターン数を 99 にしているので、作る画面の目標と、いま決まった最短で見せる
+			hud.show_clear(st.turn, editor.edit.stage(), 3, false, false, "作った人の最短として記録した")
+			return
+		if mode == "custom":
+			var rec := progress.record("custom/" + custom_id, st.turn)
+			if not _screenshot_mode():
+				progress.save_file()
+			hud.show_clear(st.turn, st.stage, Progress.stars(st.turn, st.stage.best, st.stage.par), rec, false)
+			return
+		var id: String = stage_ids[current]
+		var record := progress.record(id, st.turn)
+		var memory := ""
+		if st.shard_got and not progress.shards.has(id) and not Regions.is_hidden(id):
+			progress.shards[id] = true
+			var r := Regions.region_of(id)
+			memory = "― 記憶のかけら ―\n" + Memories.scene(r, Regions.shard_count(progress, r))
 		if not _screenshot_mode():
 			progress.save_file()
 		var stars := Progress.stars(st.turn, st.stage.best, st.stage.par)
-		hud.show_clear(st.turn, st.stage, stars, record, current + 1 < stage_ids.size())
+		hud.show_clear(st.turn, st.stage, stars, record, Regions.next_id(id) != "", memory)
 		return
 	_fails += 1
 	if _fails >= 2:
@@ -163,10 +198,80 @@ func _on_finished(result: int) -> void:
 		hud.show_fail("turns")
 
 func _next_stage() -> void:
-	if current + 1 < stage_ids.size():
-		start_stage(current + 1)
+	var nxt := Regions.next_id(stage_ids[current])
+	if nxt != "":
+		start_stage(stage_ids.find(nxt))
 	else:
 		show_menu("stages")
+
+## クリアや失敗の窓の「選ぶ画面」と Esc：本編はステージを選ぶ画面、カスタムは一覧、ためしているときは作る画面へ。
+func _to_menu() -> void:
+	match mode:
+		"test":
+			_back_to_editor()
+		"custom":
+			show_menu("custom")
+		_:
+			show_menu("stages")
+
+# ---- カスタム ----
+
+func open_editor(id: String) -> void:
+	var e := StageEdit.blank()
+	if id != "":
+		var d := CustomStages.load_dict(id)
+		if not d.is_empty():
+			e = StageEdit.from(d)
+	menus.close()
+	hud.visible = false
+	mode = "edit"
+	editor.open_edit(e, id)
+	board.demo = true
+	camera.angle = -PI / 8
+	zoomed_in = true
+	set_zoom(false)
+	Sfx.play("ui_open")
+
+func _back_to_editor() -> void:
+	mode = "edit"
+	hud.visible = false
+	hud.hide_panel()
+	editor.visible = true
+	editor.open_edit(editor.edit, editor.custom_id)
+	board.demo = true
+
+func _test_custom() -> void:
+	var s := editor.edit.stage()
+	s.par = 99  # ためすときは、目標ターン数で止めない
+	_play_stage_data(s, "ためし")
+	hud.menu_label = "作る画面へ"
+	mode = "test"
+	editor.visible = false
+
+func play_custom(id: String) -> void:
+	var d := CustomStages.load_dict(id)
+	if d.is_empty():
+		return
+	custom_id = id
+	_play_stage_data(StageData.from_dict(d), "カスタム")
+	hud.menu_label = "一覧へ"
+	mode = "custom"
+
+func _play_stage_data(s: StageData, label: String) -> void:
+	_fails = 0
+	progress.mark_seen(s.kinds())
+	board.setup(camera, s)
+	board.demo = false
+	camera.angle = -PI / 8
+	camera.focus = board.center()
+	hud.show_stage(label, s, false)
+	hud.set_hint_ready(false)
+	hud.update_state(board.state)
+	menus.close()
+	hud.visible = true
+	zoomed_in = not near_default(s)
+	set_zoom(near_default(s))
+	Sfx.play("ui_open")
 
 func _retry() -> void:
 	board.restart()
@@ -183,6 +288,26 @@ const MOVE_KEYS := {KEY_W: Vector2.UP, KEY_UP: Vector2.UP, KEY_S: Vector2.DOWN, 
 	KEY_A: Vector2.LEFT, KEY_LEFT: Vector2.LEFT, KEY_D: Vector2.RIGHT, KEY_RIGHT: Vector2.RIGHT}
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
+		progress.fullscreen = not progress.fullscreen
+		_on_settings()
+		menus.refresh()
+		get_viewport().set_input_as_handled()
+		return
+	if mode == "edit":
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+			Sfx.play("ui_close")
+			show_menu("custom")
+			get_viewport().set_input_as_handled()
+		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			var at := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
+			if not editor.over_ui(at):
+				editor.click_cell(board.cell_under(board.get_local_mouse_position()))
+		elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var at2 := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
+			if not editor.over_ui(at2):
+				set_zoom(event.button_index == MOUSE_BUTTON_WHEEL_UP)
+		return
 	if menus.visible:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 			if menus.back():
@@ -212,8 +337,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			if playing:
 				hud.hide_info()
 				board.descend()
+		elif k == KEY_G:
+			if playing:
+				hud.hide_info()
+				board.try_action("rope", board.state.facing)
 		elif k == KEY_Z:
 			hud.toggle_info("points")
+		elif k == KEY_E:
+			hud.toggle_info("controls")
 		elif k == KEY_H:
 			hud.toggle_info("hint")
 		elif k == KEY_X or k == KEY_BACKSPACE:
@@ -230,7 +361,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.hide_info()
 			else:
 				Sfx.play("ui_close")
-				show_menu("stages")
+				_to_menu()
 		elif k == KEY_ENTER or k == KEY_KP_ENTER:
 			if hud.panel_open() and board.state.result == PuzzleState.Result.CLEARED:
 				_next_stage()
@@ -242,6 +373,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			board.click(board.get_local_mouse_position(), event.double_click)
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		set_zoom(event.button_index == MOUSE_BUTTON_WHEEL_UP)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
+		set_free_look(event.pressed)
+	elif event is InputEventMouseMotion and _free_look:
+		# 左右で回し、上下で奥と手前へ動かす
+		camera.angle = wrapf(camera.angle + event.relative.x / StackCamera.PIXEL_SCALE * 0.012, -PI, PI)
+		_free_pan += Vector2(0, -event.relative.y / StackCamera.PIXEL_SCALE / board.scale.x).rotated(camera.angle)
+
+## ホイールを押している間：自由に見る。離すと押す前の向きと場所へ戻る。
+func set_free_look(on: bool) -> void:
+	if on == _free_look:
+		return
+	_free_look = on
+	if on:
+		_free_angle = camera.angle
+		_free_pan = Vector2.ZERO
+	else:
+		camera.angle = _free_angle
+		_free_pan = Vector2.ZERO
 
 func _process(delta: float) -> void:
 	if board.state == null:
@@ -253,6 +402,7 @@ func _process(delta: float) -> void:
 	if board.demo or not zoomed_in:
 		target = c
 		k = 0.0
+	target += _free_pan
 	camera.focus = camera.focus.lerp(target, minf(1.0, delta * 4.0))
 	var th := float(board.state.hero_z()) * StackSprite.LEVEL_PX * k - 2.0
 	camera.focus_height = lerpf(camera.focus_height, th, minf(1.0, delta * 4.0))
@@ -274,6 +424,19 @@ func _apply_args() -> void:
 				progress.seen[id] = true
 			if menus.visible:
 				menus.open(menus.page)
+		elif a == "--edit":
+			open_editor("")
+			for c in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(2, 3)]:
+				editor.click_cell(c)
+			editor.tool = "slime"
+			editor.click_cell(Vector2i(4, 4))
+			editor.click_cell(Vector2i(5, 4))
+		elif a.begins_with("--region="):
+			# ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
+			menus.region = int(a.trim_prefix("--region="))
+			menus.memory_region = menus.region
+			if menus.visible:
+				menus.open(menus.page)
 		elif a.begins_with("--menu"):
 			show_menu(a.trim_prefix("--menu=") if a.contains("=") else "title")
 		elif a.begins_with("--stage="):
@@ -289,8 +452,8 @@ func _apply_args() -> void:
 			_on_changed()
 			if board.state.result != PuzzleState.Result.PLAYING:
 				_on_finished(board.state.result)
-		elif a == "--solve":
-			var moves: Array = board.stage.solution
+		elif a == "--solve" or a == "--solve=shard":
+			var moves: Array = board.stage.shard_solution if a == "--solve=shard" else board.stage.solution
 			for m in moves.slice(0, moves.size() - 1):
 				var mv := PuzzleSolver.decode(m)
 				board.state.act(mv[0], mv[1], -1)
@@ -305,6 +468,8 @@ func _apply_args() -> void:
 			board.show_all = true
 		elif a == "--points":
 			hud.show_info("points")
+		elif a == "--controls":
+			hud.show_info("controls")
 		elif a == "--hint":
 			_fails = 2
 			hud.set_hint_ready(true)

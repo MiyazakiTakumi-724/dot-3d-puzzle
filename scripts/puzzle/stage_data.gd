@@ -24,6 +24,7 @@ var best := 0  # 最短の手数（tools/solve.gd が書く。目安）
 var theme := "grass"
 var entities: Array = []  # Dictionary の配列（マスは Vector2i に直してある）
 var solution: Array = []  # 最短の手順（"N"・"drop:E"・"drop:down"・"ladder:S"・"descend"。tools/solve.gd が書く。テストがなぞる）
+var shard_solution: Array = []  # 記憶のかけらを拾ってクリアする最短の手順（tools/solve.gd が書く）
 
 static func load_file(path: String) -> StageData:
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -45,6 +46,7 @@ static func from_dict(d: Dictionary) -> StageData:
 	s.hint = d.get("hint", "")
 	s.start_layer = int(d.get("start_layer", 0))
 	s.solution = d.get("solution", [])
+	s.shard_solution = d.get("shard_solution", [])
 	s.objectives = d.get("objectives", ["goal"])
 	s.par = int(d.get("par", 0))
 	s.best = int(d.get("best", 0))
@@ -92,6 +94,8 @@ func to_dict() -> Dictionary:
 		d["start_layer"] = start_layer
 	if not solution.is_empty():
 		d["solution"] = solution
+	if not shard_solution.is_empty():
+		d["shard_solution"] = shard_solution
 	return d
 
 static func _cell(v) -> Vector2i:
@@ -105,7 +109,7 @@ static func _read_entity(e: Dictionary) -> Dictionary:
 	for key in ["cell"]:
 		if out.has(key):
 			out[key] = _cell(out[key])
-	for key in ["cells", "path"]:
+	for key in ["cells", "path", "towers"]:
 		if out.has(key):
 			var list: Array = []
 			for v in out[key]:
@@ -120,7 +124,7 @@ static func _write_entity(e: Dictionary) -> Dictionary:
 	var out := e.duplicate(true)
 	if out.has("cell"):
 		out["cell"] = [out["cell"].x, out["cell"].y]
-	for key in ["cells", "path"]:
+	for key in ["cells", "path", "towers"]:
 		if out.has(key):
 			var list: Array = []
 			for v: Vector2i in out[key]:
@@ -152,9 +156,17 @@ func kinds() -> Array:
 			k = e.get("kind", "ladder")
 		if k == "ball":
 			continue
+		if e.get("boss", false):
+			k = "boss_" + k
 		if not out.has(k):
 			out.append(k)
 	return out
+
+func has_platforms() -> bool:
+	for e in entities:
+		if e["type"] == "platform":
+			return true
+	return false
 
 func goal_cells() -> Array:
 	var out: Array = []

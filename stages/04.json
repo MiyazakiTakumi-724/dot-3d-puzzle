@@ -6,6 +6,7 @@
   "par": 15,
   "best": 12,
   "solution": ["N", "N", "E", "E", "E", "drop:E", "W", "N", "N", "N", "W", "W"],
+  "shard_solution": ["E", "E", "E", "E", "N", "N", "W", "drop:E", "W", "N", "N", "N", "W", "W"],
   "start_dir": "E",
   "theme": "grass",
   "heights": [
@@ -26,6 +27,7 @@
   ],
   "entities": [
     {"type": "plate", "cell": [4, 3], "channel": "a"},
-    {"type": "gate", "cell": [2, 2], "channel": "a"}
+    {"type": "gate", "cell": [2, 2], "channel": "a"},
+    {"type": "item", "cell": [4, 5], "kind": "shard"}
   ]
 }

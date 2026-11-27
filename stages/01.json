@@ -3,9 +3,10 @@
   "points": "WASD（矢印キー）で1マス歩く。1マス歩くと1ターン。\n1段なら登れて、3段までなら飛び降りられる。2段の崖は登れない。\n旗まで行けばクリア。目標のターン数以内なら、次のステージが開く。",
   "hint": "",
   "objectives": ["goal"],
-  "par": 13,
+  "par": 15,
   "best": 10,
   "solution": ["S", "E", "E", "E", "S", "S", "E", "E", "S", "S"],
+  "shard_solution": ["S", "E", "S", "S", "S", "S", "N", "N", "E", "E", "E", "E", "S", "S"],
   "start_dir": "S",
   "theme": "grass",
   "heights": [
@@ -25,6 +26,6 @@
     "T....G"
   ],
   "entities": [
-
+    {"type": "item", "cell": [1, 5], "kind": "shard"}
   ]
 }
