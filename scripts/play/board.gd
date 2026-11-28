@@ -680,7 +680,7 @@ func click(screen: Vector2, double := false) -> void:
 		toggle_route(screen)
 		return
 	# すぐに動く（2026-11-27：ダブルクリックを待つと、敵の上に落とすときに遅れて感じた）
-	var act := click_action(cell_under(screen))
+	var act := click_action(aim_cell(screen))
 	if not act.is_empty():
 		try_action(act[0], act[1])
 
@@ -721,14 +721,58 @@ func click_action(c: Vector2i) -> Array:
 		return ["ladder", dir]
 	return ["move", dir]
 
+## クリックで行動するマス（2026-11-29 クリックの位置がずれていた）。見えている物のマス（主人公の体は数えない）で
+## 何もできないときは、行動できるマス（自分・となり・縄の先）のうち、上の面にカーソルが入っているもの
+## （AIM_SLACK px まで外れてよい）にする。遠くの木や敵の体、主人公の頭に隠れたとなりのマスも指せる。
+const AIM_SLACK := 3.0
+
+func aim_cell(screen: Vector2) -> Vector2i:
+	var c := cell_under(screen, false)
+	if not click_action(c).is_empty():
+		return c
+	var best := c
+	var best_d := AIM_SLACK
+	var targets: Array = [state.hero]
+	for d in PuzzleState.DIRS:
+		targets.append(state.hero + d)
+		targets.append(state.hero + d * PuzzleState.ROPE_DIST)
+	for t in targets:
+		if click_action(t).is_empty():
+			continue
+		var dist := _top_face_distance(t, screen)
+		if dist <= best_d:
+			best_d = dist
+			best = t
+	return best
+
+## 画面の点から、マス c の上の面（画面ではひし形）までの距離。中なら 0。
+func _top_face_distance(c: Vector2i, screen: Vector2) -> float:
+	var m := _pick_map if _pick_map != null else map
+	var mc := c + OFFSET
+	if m == null or not m.in_bounds(mc) or m.is_void(mc):
+		return INF
+	var z := float(m.get_height(mc) * StackSprite.LEVEL_PX)
+	var o := Vector2(mc) * HeightMap.CELL_PX
+	var poly := PackedVector2Array()
+	for k in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+		poly.append(camera.world_to_screen(o + k * HeightMap.CELL_PX, z))
+	if Geometry2D.is_point_in_polygon(screen, poly):
+		return 0.0
+	var best := INF
+	for i in 4:
+		var q := Geometry2D.get_closest_point_to_segment(screen, poly[i], poly[(i + 1) % 4])
+		best = minf(best, q.distance_to(screen))
+	return best
+
 ## 画面の点に見えているマス（2026-11-27 の4回目の直し）。手前から奥へ（高い所から低い所へ）1pxずつたどり、
 ## 地面の柱（上の面と、がけの横の面）・木や岩・主人公や敵の体のうち、はじめに当たった物のマスを返す。
 ## 前は上の面しか見なかったので、がけの横や木・敵の体を指すと、その奥のマスになっていた（カーソルとずれて見えた）。
-func cell_under(screen: Vector2) -> Vector2i:
+## with_hero が false なら主人公の体は数えない（遊ぶときのクリック。作る画面では数える）。
+func cell_under(screen: Vector2, with_hero := true) -> Vector2i:
 	var m := _pick_map if _pick_map != null else map
 	if m == null:
 		return PuzzleState.NO_CELL
-	var tall := _tall_things()
+	var tall := _tall_things(with_hero)
 	var z := float((MAX_H + 4) * StackSprite.LEVEL_PX)
 	while z >= -PICK_BELOW:
 		var w := camera.screen_to_world(screen, z)
@@ -747,7 +791,7 @@ func cell_under(screen: Vector2) -> Vector2i:
 const PICK_BELOW := 20.0
 
 ## 地面より上に立つ物のマス → (高さ px, 半径 px)。木・岩と、主人公・敵の体。
-func _tall_things() -> Dictionary:
+func _tall_things(with_hero := true) -> Dictionary:
 	var d := {}
 	for c in stage.objects:
 		match stage.objects[c]:
@@ -755,7 +799,7 @@ func _tall_things() -> Dictionary:
 				d[c] = Vector2(16, 9)
 			"R":
 				d[c] = Vector2(7, 7)
-	if is_instance_valid(_hero) and _hero.visible:
+	if with_hero and is_instance_valid(_hero) and _hero.visible:
 		d[state.hero] = _body(_hero)
 	for i in state.enemies.size():
 		if state.enemies[i]["alive"] and i < _enemy_sprites.size() and is_instance_valid(_enemy_sprites[i]):

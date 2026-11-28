@@ -137,7 +137,7 @@ func _draw_hero_mark(_st: PuzzleState) -> void:
 func _draw_aim(st: PuzzleState) -> void:
 	if board.demo or st.result != PuzzleState.Result.PLAYING or board.busy():
 		return
-	var c := board.cell_under(get_local_mouse_position())
+	var c := board.aim_cell(get_local_mouse_position())
 	var act := board.click_action(c)
 	if act.is_empty():
 		return

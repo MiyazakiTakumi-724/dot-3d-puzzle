@@ -61,3 +61,25 @@ func test_screen_direction_follows_camera():
 	camera.angle = PI / 2
 	assert_eq(board.screen_to_dir(Vector2.UP), 1, "東を見ていれば上キーは東")
 	assert_eq(board.view(), 1)
+
+## 主人公の頭で隠れた奥のマスを指すと、その奥のマスになる（2026-11-29 クリックの位置がずれていた）。
+func test_pointing_behind_the_hero_head_aims_at_the_cell_behind():
+	var s := StageData.from_dict({"heights": ["000", "000", "000"], "objects": ["..G", ".@.", "..."], "objectives": ["goal"]})
+	board.setup(camera, s)
+	await wait_physics_frames(2)
+	camera.angle = 0.0
+	var at := camera.world_to_screen(PuzzleBoard.world(Vector2i(1, 1)), 0.0)
+	assert_eq(board.aim_cell(at + Vector2(0, -12)), Vector2i(1, 0), "頭の後ろは北のマス")
+	assert_eq(board.click_action(board.aim_cell(at + Vector2(0, -12))), ["drop", 0], "鉄球を持っているので北へ落とす")
+	assert_eq(board.aim_cell(at + Vector2(16, 0)), Vector2i(2, 1), "右は東のマス")
+
+## 遠くの木に隠れたとなりのマスを指しても、そのとなりのマスになる。
+func test_pointing_at_a_neighbor_hidden_by_a_far_tree_aims_at_the_neighbor():
+	var s := StageData.from_dict({"heights": ["000", "000", "000", "000"], "objects": ["...", ".@.", "...", ".T."], "objectives": ["goal"]})
+	board.setup(camera, s)
+	await wait_physics_frames(2)
+	camera.angle = 0.0  # 北が画面の上：木（1,3）はとなりのマス（1,2）の手前にあり、その上の面を隠す
+	var at := camera.world_to_screen(PuzzleBoard.world(Vector2i(1, 2)), 0.0)
+	assert_eq(board.cell_under(at), Vector2i(1, 3), "見えているのは手前の木")
+	var c: Vector2i = board.aim_cell(at)
+	assert_eq(c, Vector2i(1, 2), "となりの南のマス")
