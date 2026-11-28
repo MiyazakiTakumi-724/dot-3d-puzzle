@@ -286,6 +286,16 @@ func _refresh_inspector() -> void:
 			_insp_button("道を消す", func():
 				if edit.route_clear(selected):
 					_changed())
+		"beetle":
+			_insp_label("道：%dマス" % e["path"].size())
+			_insp_button("動き：" + ("往復" if e.get("mode", "pingpong") == "pingpong" else "一周"),
+				func(): edit.toggle_mode(selected); _changed())
+			_insp_stepper("殻が開く間", int(e.get("period", 3)), func(k): edit.set_period(selected, k); _changed())
+			_insp_button("道を消す", func():
+				if edit.route_clear(selected):
+					_changed())
+		"shadow":
+			_insp_button("まね：" + ("逆の向き" if e.get("mirror", false) else "同じ向き"), func(): edit.turn(selected); _changed())
 		"link":
 			var n := edit.links_of(selected).size()
 			_insp_label("つないだ物：%d" % n if n > 0 else "まだ何ともつながっていない", Color.WHITE if n > 0 else WARN)
@@ -475,7 +485,7 @@ func _refresh() -> void:
 	_try_button.disabled = prob != ""
 	_save_button.disabled = not tested or prob != ""
 	match edit.select_kind(selected) if selected >= 0 else "":
-		"route":
+		"route", "beetle":
 			_help.text = "となりのマスをクリックで道をのばす　右クリック 1つ戻す\nダブルクリック・Enter 決める"
 		"link":
 			_help.text = "門・動く床・磁石をクリックでつなぐ（もう一度で外す）\nダブルクリック・Enter 決める"
@@ -504,11 +514,11 @@ func _show_selection() -> void:
 ## 物の番号から、局面の敵の番号へ（敵は entities の順に並ぶ）。敵でなければ -1。
 func _enemy_index(i: int) -> int:
 	var ents: Array = edit.d["entities"]
-	if not ents[i]["type"] in ["slime", "archer", "boar"]:
+	if not ents[i]["type"] in StageEdit.ENEMIES:
 		return -1
 	var n := 0
 	for k in i:
-		if ents[k]["type"] in ["slime", "archer", "boar"]:
+		if ents[k]["type"] in StageEdit.ENEMIES:
 			n += 1
 	return n
 
@@ -552,7 +562,7 @@ func click_cell(c: Vector2i, double := false) -> void:
 		return
 	if double:
 		# 1回目のクリックで変えた分を戻してから、その物を選ぶ（選んでいる物の道やつなぎ先を決めている間は、決めて終わる）
-		if selected >= 0 and edit.select_kind(selected) in ["route", "link"]:
+		if selected >= 0 and edit.select_kind(selected) in ["route", "beetle", "link"]:
 			select(-1)
 			return
 		# （何もないマスへ置いたのなら、そのまま置いた物を選ぶ）
@@ -567,7 +577,7 @@ func click_cell(c: Vector2i, double := false) -> void:
 	_before = {}
 	if selected >= 0:
 		match edit.select_kind(selected):
-			"route":
+			"route", "beetle":
 				if edit.route_click(selected, c):
 					Sfx.play("push")
 					_changed()
@@ -589,7 +599,7 @@ func click_cell(c: Vector2i, double := false) -> void:
 func right_cell(c: Vector2i) -> void:
 	if selected >= 0:
 		match edit.select_kind(selected):
-			"route":
+			"route", "beetle":
 				if edit.route_back(selected):
 					Sfx.play("crack")
 					_changed()

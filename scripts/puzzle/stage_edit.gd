@@ -17,6 +17,7 @@ const TOOLS := {
 	"tree": ["木", ""], "rock": ["岩", ""], "water": ["水", "water"],
 	"hero": ["主人公", ""], "flag": ["旗", ""],
 	"slime": ["スライム", "slime"], "archer": ["射手", "archer"], "boar": ["イノシシ", "boar"],
+	"wolf": ["狼", "wolf"], "beetle": ["甲虫", "beetle"], "shadow": ["影", "shadow"],
 	"plate": ["押し板", "plate"], "crystal": ["水晶", "crystal"], "gate": ["門", "gate"], "lift": ["動く床", "lift"],
 	"magnet": ["磁石", "magnet"], "teleport": ["ワープ床", "teleport"], "spring": ["ジャンプ台", "spring"],
 	"crumble": ["崩れる床", "crumble"], "platform": ["浮き足場", "platform"], "ice": ["氷", "ice"],
@@ -29,7 +30,7 @@ const TOOLS := {
 const GROUPS := [
 	["地面", "ground", ["ground", "void", "water", "ice", "slope", "crumble", "tree", "rock"]],
 	["ギミック", "plate", ["plate", "crystal", "gate", "lift", "magnet", "teleport", "spring", "platform", "mirror", "crate"]],
-	["敵", "slime", ["slime", "archer", "boar"]],
+	["敵", "slime", ["slime", "archer", "boar", "wolf", "beetle", "shadow"]],
 	["道具", "rope", ["ladder", "rope", "spare"]],
 	["主人公と旗", "hero", ["hero", "flag"]],
 ]
@@ -42,11 +43,15 @@ static func group_of(tool_id: String) -> int:
 	return -1
 
 ## 名前（選んだ物の窓に出す）
-const NAMES := {"slime": "スライム", "archer": "射手", "boar": "イノシシ", "plate": "押し板", "crystal": "水晶",
+const NAMES := {"slime": "スライム", "archer": "射手", "boar": "イノシシ", "wolf": "狼", "beetle": "甲虫", "shadow": "影",
+	"plate": "押し板", "crystal": "水晶",
 	"gate": "門", "lift": "動く床", "magnet": "磁石", "mirror": "鏡", "slope": "坂", "teleport": "ワープ床",
 	"spring": "ジャンプ台", "crumble": "崩れる床", "platform": "浮き足場", "ice": "氷", "crate": "木の箱", "item": "道具"}
 ## 1マスに1つの物（cell を持つ）
-const SINGLE := ["archer", "boar", "plate", "gate", "crystal", "magnet", "spring", "mirror"]
+const SINGLE := ["archer", "boar", "wolf", "shadow", "plate", "gate", "crystal", "magnet", "spring", "mirror"]
+## 敵（倒す目標に要る）と、道を歩く敵
+const ENEMIES := ["slime", "archer", "boar", "wolf", "beetle", "shadow"]
+const WALKERS := ["slime", "beetle"]
 ## いくつものマスをまとめて持つ物（cells）
 const MULTI := ["crumble", "ice", "crate"]
 const ITEMS := ["ladder", "rope", "spare"]
@@ -199,9 +204,13 @@ func apply(tool: String, c: Vector2i) -> bool:
 		_clear_cell_entities(c)
 		d["entities"].append({"type": "item", "cell": [c.x, c.y], "kind": tool})
 		return true
-	if tool == "slime":
+	if tool in WALKERS:
 		_clear_cell_entities(c)
-		d["entities"].append({"type": "slime", "path": [[c.x, c.y]], "mode": "pingpong", "start": 0})
+		var we := {"type": tool, "path": [[c.x, c.y]], "mode": "pingpong", "start": 0}
+		if tool == "beetle":
+			we["period"] = 3
+			we["phase"] = 0
+		d["entities"].append(we)
 		return true
 	if tool in SINGLE:
 		_clear_cell_entities(c)
@@ -213,6 +222,8 @@ func apply(tool: String, c: Vector2i) -> bool:
 				ne["phase"] = 0
 			"boar":
 				ne["dir"] = "S"
+			"shadow":
+				ne["mirror"] = false
 			"mirror":
 				ne["kind"] = "/"
 			"plate", "gate", "crystal":
@@ -283,7 +294,7 @@ func _clear_cell_entities(c: Vector2i) -> bool:
 		if e.has("cell") and Vector2i(e["cell"][0], e["cell"][1]) == c:
 			changed = true
 			continue
-		if e["type"] == "slime" and _has_cell(e["path"], c):
+		if e["type"] in WALKERS and _has_cell(e["path"], c):
 			changed = true
 			continue
 		if e.has("cells") and _has_cell(e["cells"], c):
@@ -312,6 +323,10 @@ func select_kind(i: int) -> String:
 	match t:
 		"slime":
 			return "route"
+		"beetle":
+			return "beetle"
+		"shadow":
+			return "shadow"
 		"plate", "crystal":
 			return "link"
 		"archer":
@@ -373,6 +388,9 @@ func turn(i: int) -> void:
 	var e: Dictionary = d["entities"][i]
 	if e["type"] == "mirror":
 		e["kind"] = "\\" if e.get("kind", "/") == "/" else "/"
+		return
+	if e["type"] == "shadow":
+		e["mirror"] = not e.get("mirror", false)
 		return
 	var k := DIR_NAMES.find(e.get("dir", "S"))
 	e["dir"] = DIR_NAMES[(k + 1) % 4]
@@ -492,7 +510,7 @@ func problem() -> String:
 			flag = true
 	if objs.has("goal") and not flag:
 		return "旗を置こう（目標が「旗まで」）"
-	if objs.has("defeat") and not d["entities"].any(func(e): return e["type"] in ["slime", "archer", "boar"]):
+	if objs.has("defeat") and not d["entities"].any(func(e): return e["type"] in ENEMIES):
 		return "敵を置こう（目標が「敵を全員倒す」）"
 	for e in d["entities"]:
 		if e["type"] == "teleport" and e["cells"].size() != 2:
@@ -511,8 +529,8 @@ func warnings() -> Array:
 			msg = "%sが何ともつながっていない" % NAMES[t]
 		elif t in ["gate", "lift"] and not _has_triggers(e.get("channel", "")):
 			msg = "%sが押し板や水晶とつながっていない" % NAMES[t]
-		elif t == "slime" and e.get("mode", "pingpong") == "loop" and not loop_closed(e["path"]):
-			msg = "スライムの一周の道が閉じていない"
+		elif t in WALKERS and e.get("mode", "pingpong") == "loop" and not loop_closed(e["path"]):
+			msg = "%sの一周の道が閉じていない" % NAMES[t]
 		if msg != "" and not out.has(msg):
 			out.append(msg)
 	return out

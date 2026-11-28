@@ -8,21 +8,28 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 
 - `docs/design.md`：ルール・ギミック・ステージのデータの形・操作。ここを正とする。【提案】はユーザーの承認がまだない。
 
-## 現状（2026-11-27 試作1 ＋ 遊んでみての直し3回）
+## 現状（2026-11-27 試作1 ＋ 遊んでみての直し4回）
 
-- 地方（`Regions`）：5地方×10面の予定で、今は地方1「はじまりの草原」（`stages/01`〜`10`）と地方2「見張りの丘」（`11`〜`20`）。10面ごとにぬし（10 大イノシシ・20 塔の射手長）。
-  裏ステージは `stages/hidden/`（地方ごとに2つ、記憶のかけら5つ・10個で開く）。`stages/later/` は地方3から使う予定の面（読み込まない）。
+- 地方（`Regions`）：5地方×10面。地方1「はじまりの草原」（`stages/01`〜`10`）・地方2「見張りの丘」（`11`〜`20`）・地方3「霧の森」（`21`〜`30`）・
+  地方4「溶岩の谷」（`31`〜`40`）・地方5「闇の塔」（`41`〜`50`）。10面ごとにぬし（10 大イノシシ・20 塔の射手長・30 霧の大狼・40 溶岩の大甲虫・50 闇の王の影）。
+  裏ステージは `stages/hidden/`（地方ごとに2つ、記憶のかけら5つ・10個で開く）。`stages/later/` は前に取っておいた面の元（27・48 に使った。読み込まない）。
+  50面をクリアすると終わりの言葉（`Memories.ENDING`、はじめの画面の ending のページ）。
 - どの本編の面にも記憶のかけら（道具の shard、寄り道の先）。持ち帰った数だけ瞳の記憶（`Memories`、地方ごとに10）が戻る。
 - ギミック：押し板・水晶・動く床・門・ワープ床・ジャンプ台・崩れる床・浮き足場・木の箱・氷・鏡・水・はしご・坂・磁石・縄・予備の鉄球。
-- 敵：スライム・射手・イノシシ、ぬし（`boss: true`、体力。鉄球ははね返って手元に戻る）。射手の頭の上の丸で撃つまでのターン。
+- 敵：スライム・射手・イノシシ・狼（追ってくる）・甲虫（殻が開いたときだけ倒せる。頭の上の丸）・影（主人公の動きをまねる。`mirror` で逆）、
+  ぬし（`boss: true`、体力。鉄球ははね返って手元に戻る。狼と影のぬしは `dens` の場所へ移る）。射手の頭の上の丸で撃つまでのターン。
 - 浮き足場の下の物はふちの線だけ見える（`PlatformGhost`）。門と仕掛けのつながりは点線（右クリック・ダブルクリック・Tab。クリックは待たずにすぐ動く）。ホイール長押しで自由に見る。E で操作の説明。
 - はじめの画面（スタート・カスタム・図鑑・設定）。初めてのスタートで基本ルール。図鑑は敵・ギミック・地形・アイテムのタブ。
 - カスタム：作る画面（`StageEditor`・`StageEdit`）・ためしてクリアしたターン数が最短・`user://custom/` に保存・一覧。
   作る画面はカメラが止まる。名前・広さ・目標は「設定」の窓、置いた物はダブルクリックで動き・つながり・向きを決める（右の欄）。右クリックで消す。
   ためせない（`StageEdit.problem`）・決めていない所の注意（`warnings`）。ためす中は Esc で作る画面へ。
-- BGM（`Bgm`・`BgmSynth`）：コードで作る4曲（title・grass・hill・boss）。`user://bgm/` に取っておく。設定で大きさ。
+- BGM（`Bgm`・`BgmSynth`）：コードで作る9曲（title・地方ごとの grass・hill・mist・lava・tower・boss・最後のぬしの last・終わりの ending）。
+  遅い PC で重くならないよう、`tools/bgm_render.gd` で WAV にして ffmpeg で `audio/bgm/*.ogg`（.import で loop=true）にしてある。曲を変えたら作り直す。設定で大きさ。
+- 描く速さ（4回目の直し）：輪切りを1枚の絵（`VoxelModel.atlas()`）にまとめて、描く回数を減らした（遅い PC で遊ぶ画面がスローになっていた）。
+- クリックするマス：カーソルの下に見えている物（崖の横の面・木・敵）のマスを選ぶ（`board.cell_under`。上の面だけ見ていたので、ずれていた）。
+- 作る画面の道具は、地面・ギミック・敵・道具・主人公と旗のタブに分け、アイコン（`ToolIcons`、模型から作る）を付けた。指しているマスは枠と薄い色で出る。
 - 全画面 1920×1080 がはじめ（F11）。
-- テストはGUTで98件、すべて通る（30秒ほど）。
+- テストはGUTで121件、すべて通る（40秒ほど）。
 
 ## コマンド
 
@@ -32,16 +39,19 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 godot --headless -s tools/solve.gd          # 全ステージを解いて、最短の手数と目標ターン数の案を出す
 godot --headless -s tools/solve.gd -- 04    # 1面だけ。手順も出す（記憶のかけらを取る最短も）
 godot --headless -s tools/solve.gd -- --dir=hidden   # 裏ステージ
-godot --headless -s tools/solve.gd -- 16 --shard-only --write --max=8000000   # かけらの手順だけ（広い面。1局面でおよそ1KB使う）
+godot --headless -s tools/solve.gd -- 16 --shard-only --write --max=8000000   # かけらの手順だけ（広い面。1局面でおよそ1〜2KB使う）
+godot --headless -s tools/bgm_render.gd -- <WAV の置き場>   # BGM を WAV に（ffmpeg -c:a libvorbis -q:a 5 で audio/bgm/*.ogg に）
 ```
 
 - 画面の確認（クラウドでは `xvfb-run -a godot --path . --rendering-driver opengl3 ...`）：
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
   （`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
-  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`）はじめの画面、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
-  `--edit` 作る画面（`=settings` 設定の窓・`=link` 押し板のつなぎ先・`=warn` 注意の窓。ふつうはスライムの道を決めているところ）、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方）
+  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
+  `--edit` 作る画面（`=settings` 設定の窓・`=link` 押し板のつなぎ先・`=warn` 注意の窓・`=hover` 指しているマス・`=enemies` 敵のタブ。ふつうはスライムの道を決めているところ）、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
 - `tools/solve.gd -- 05 --write` は最短の手数・目標ターン数・最短の手順（solution）と、かけらを取る最短の手順（shard_solution）をステージの JSON に書く。
-  広い面は数十秒〜数分かかるので、いくつかに分けて並べて走らせる。状態が300万を超えると止まって「解けない」と出るので、そのときは面をせまくする（降りられない深い谷にするなど）。
+  広い面は数十秒〜数分かかるので、いくつかに分けて並べて走らせる（このマシンは記憶が15GBなので、並べるのは2つまで）。
+  状態が300万を超えると止まって「解けない」と出るので、そのときは面をせまくする（島の外を増やす・降りられない深い谷にするなど）。
+  甲虫の殻の間（period）と道の長さ、置ける鉄球のマスの数がかけ算で効くので、地方4以降は歩ける所を30マスくらいにしている。
 
 ## 構成
 
@@ -60,6 +70,7 @@ scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
   board.gd           地形（Terrain）・小物・主人公・敵・鉄球を置き、動きを見せる。入力は try_action / click
   board_overlay.gd   敵の動き・射手が次に撃つ所・弾・カーソルの下のマス・主人公の頭の上の印
   hud.gd             ステージの名前・目標・ターン数・操作・ポイントとヒントの窓（画面の中央）・クリアとやられたときの窓
+  tool_icons.gd      作る画面の道具のアイコン（模型を SubViewport で写して 28×28 に）
   menus.gd           はじめの画面・基本ルール・ステージを選ぶ（地方のタブ）・瞳の記憶・カスタムの一覧・図鑑（分類のタブ、回る模型）・設定
   editor.gd          カスタムの作る画面（道具・設定の窓・右の決める欄・注意の窓・ためす・保存）
   platform_ghost.gd  浮き足場の下の物を、板の上からふちの線で見せる（CanvasGroup とシェーダー）
@@ -69,7 +80,8 @@ stages/          ステージのデータ（docs/design.md 6章）
 scripts/audio/bgm_synth.gd・bgm.gd  BGM（パズルだけのもの）。BgmSynth が曲を作り（コード・決まった種、VERSION を上げると作り直す）、Bgm が鳴らす（2つの鳴らす所で入れかえ）
 scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲームから写したもの（Terrain・HeroModel・EnemyModels・Props など）。
                  なるべく書き換えない（書き換えたら、ここに書く）。stack_sprite.gd に view_extent（全体を見るときの描く範囲）を足した。
-                 stack_camera.gd に key_turn（false で Q/E の回転をしない）を足した。
+                 stack_camera.gd に key_turn（false で Q/E の回転をしない）を足した。voxel_model.gd に atlas()（輪切りを縦に並べた1枚の絵）、
+                 stack_sprite.gd はそれを draw_texture_rect_region で描く（copy_layers・layer_count）。
 tests/           GUTのテスト
 addons/gut/      GUT 9.5.0（アクションゲームと同じく gut_loader.gd の1行を直して 4.7 で動かしている）
 ```

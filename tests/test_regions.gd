@@ -17,7 +17,9 @@ func test_main_stages_open_one_by_one_and_hidden_ones_need_shards():
 func test_next_and_labels():
 	assert_eq(Regions.next_id("09"), "10")
 	assert_eq(Regions.next_id("10"), "11")
-	assert_eq(Regions.next_id("20"), "")
+	assert_eq(Regions.next_id("20"), "21")
+	assert_eq(Regions.next_id("50"), "", "最後の面のあとは終わりの言葉")
+	assert_eq(Regions.last_id(), "50")
 	assert_eq(Regions.next_id("hidden/1a"), "")
 	assert_eq(Regions.label("12"), "12")
 	assert_eq(Regions.label("hidden/2b"), "裏2-2")
@@ -41,3 +43,14 @@ func test_every_region_has_ten_memories_and_bosses_at_the_tenth():
 			assert_ne(Memories.scene(r, n), "")
 		var boss := StageData.load_file("res://stages/%s.json" % Regions.LIST[r]["stages"][9])
 		assert_true(boss.kinds().any(func(k): return k.begins_with("boss_")), "地方%dの10面はぬし" % (r + 1))
+
+func test_five_regions_of_ten_and_an_ending():
+	assert_eq(Regions.LIST.size(), 5)
+	assert_eq(Regions.main_ids().size(), 50)
+	assert_eq(Regions.LATER.size(), 0)
+	assert_gt(Memories.ENDING.size(), 2)
+	for r in 5:
+		assert_ne(Memories.intro(r), "", "地方%dのはじめの言葉" % (r + 1))
+	var last := StageData.load_file("res://stages/50.json")
+	assert_true(last.kinds().has("boss_shadow"), "最後のぬしは闇の王の影")
+	assert_eq(Bgm.track_for("50", last), "last")

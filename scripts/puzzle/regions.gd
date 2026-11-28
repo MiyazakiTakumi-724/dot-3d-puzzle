@@ -1,7 +1,7 @@
 class_name Regions
 extends RefCounted
 ## 地方（2026-11-27）：10面ずつ。10面目はぬし（ボス）。地方ごとに裏ステージが2つあり、記憶のかけらを集めると開く。
-## 全部で5つの地方・50面の予定（docs/design.md 9章）。今は地方1・2だけ。
+## 全部で5つの地方・50面（docs/design.md 2章）。
 
 ## 地方：name・stages（本編の id、順番）・hidden（裏ステージの id）・need（裏ステージが開くかけらの数）
 const LIST := [
@@ -9,9 +9,15 @@ const LIST := [
 		"hidden": ["hidden/1a", "hidden/1b"], "need": [5, 10]},
 	{"name": "見張りの丘", "stages": ["11", "12", "13", "14", "15", "16", "17", "18", "19", "20"],
 		"hidden": ["hidden/2a", "hidden/2b"], "need": [5, 10]},
+	{"name": "霧の森", "stages": ["21", "22", "23", "24", "25", "26", "27", "28", "29", "30"],
+		"hidden": ["hidden/3a", "hidden/3b"], "need": [5, 10]},
+	{"name": "溶岩の谷", "stages": ["31", "32", "33", "34", "35", "36", "37", "38", "39", "40"],
+		"hidden": ["hidden/4a", "hidden/4b"], "need": [5, 10]},
+	{"name": "闇の塔", "stages": ["41", "42", "43", "44", "45", "46", "47", "48", "49", "50"],
+		"hidden": ["hidden/5a", "hidden/5b"], "need": [5, 10]},
 ]
-## まだ作っていない地方の名前（ステージを選ぶ画面に「？」で出す）
-const LATER := ["霧の森", "溶岩の谷", "闇の塔"]
+## まだ作っていない地方の名前（ステージを選ぶ画面に「？」で出す）。2026-11-27 に5地方そろった
+const LATER := []
 
 ## 本編のステージの id（順番）。
 static func main_ids() -> Array:
@@ -26,6 +32,10 @@ static func all_ids() -> Array:
 	for r in LIST:
 		out.append_array(r["hidden"])
 	return out
+
+## 最後の面（地方5のぬし）。クリアすると終わりの言葉が出る。
+static func last_id() -> String:
+	return LIST[-1]["stages"][-1]
 
 static func is_hidden(id: String) -> bool:
 	return id.begins_with("hidden/")

@@ -12,9 +12,9 @@ func _names() -> Array:
 func _load(n: String) -> StageData:
 	return StageData.load_file("res://stages/" + n)
 
-func test_there_are_20_stages_growing_from_6x6():
+func test_there_are_50_stages_growing_from_6x6():
 	var names := _names()
-	assert_eq(names.size(), 20)
+	assert_eq(names.size(), 50)
 	assert_eq(_load(names[0]).size, Vector2i(6, 6))
 	var last := 0
 	for n in names:

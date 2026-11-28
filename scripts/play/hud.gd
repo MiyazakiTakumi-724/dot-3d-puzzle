@@ -247,7 +247,8 @@ func update_state(st: PuzzleState) -> void:
 	if st.balls_held > 1:
 		items.append("鉄球 ×%d" % st.balls_held)
 	elif not st.has_ball:
-		items.append("鉄球は地面")
+		# 地面に鉄球（予備の鉄球も）があるときだけ「地面」。どこにもなければ「なし」
+		items.append("鉄球は地面" if not st.balls.is_empty() else "鉄球なし")
 	if st.ropes_held > 0:
 		items.append("縄 ×%d（G で渡る）" % st.ropes_held)
 	if st.shard_got:
@@ -257,7 +258,7 @@ func update_state(st: PuzzleState) -> void:
 	_items.text = "\n".join(items)
 
 ## memory：下に足す言葉（新しく持ち帰った記憶のかけらの記憶など。なければ ""）。
-func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool, memory := "") -> void:
+func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool, memory := "", next_text := "次のステージへ") -> void:
 	_panel_title.text = "クリア！"
 	_panel_title.modulate = GOLD
 	_panel_stars.text = "★".repeat(stars) + "☆".repeat(3 - stars)
@@ -271,7 +272,7 @@ func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next
 	_panel_text.text = "\n".join(lines)
 	_panel_memory.visible = memory != ""
 	_panel_memory.text = memory
-	_set_buttons([["次のステージへ（Enter）", next_pressed] if has_next else [menu_label + "（Enter）", menu_pressed],
+	_set_buttons([[next_text + "（Enter）", next_pressed] if has_next else [menu_label + "（Enter）", menu_pressed],
 		["もう一度（R）", retry_pressed]])
 	_open_panel()
 

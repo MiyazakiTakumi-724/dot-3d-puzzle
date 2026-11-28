@@ -166,7 +166,7 @@ func show_menu(page := "title") -> void:
 	hud.visible = false
 	menus.region = maxi(0, Regions.region_of(stage_ids[current]))
 	menus.open(page)
-	_music("title")
+	_music("ending" if page == "ending" else "title")
 
 func _on_changed() -> void:
 	hud.update_state(board.state)
@@ -201,7 +201,11 @@ func _on_finished(result: int) -> void:
 		if not _screenshot_mode():
 			progress.save_file()
 		var stars := Progress.stars(st.turn, st.stage.best, st.stage.par)
-		hud.show_clear(st.turn, st.stage, stars, record, Regions.next_id(id) != "", memory)
+		if id == Regions.last_id():
+			# 最後のぬしを倒したら、終わりの言葉へ（2026-11-27 【提案】）
+			hud.show_clear(st.turn, st.stage, stars, record, true, memory, "つづき")
+		else:
+			hud.show_clear(st.turn, st.stage, stars, record, Regions.next_id(id) != "", memory)
 		return
 	_fails += 1
 	if _fails >= 2:
@@ -224,6 +228,11 @@ func _next_stage() -> void:
 	var nxt := Regions.next_id(stage_ids[current])
 	if nxt != "":
 		start_stage(stage_ids.find(nxt))
+	elif stage_ids[current] == Regions.last_id():
+		progress.flags["ending"] = true
+		if not _screenshot_mode():
+			progress.save_file()
+		show_menu("ending")
 	else:
 		show_menu("stages")
 
@@ -476,7 +485,7 @@ func _apply_args() -> void:
 			if menus.visible:
 				menus.open(menus.page)
 		elif a.begins_with("--edit"):
-			# 作る画面（=settings 設定の窓、=link 押し板のつなぎ先、=warn 注意の窓、=hover 指しているマス。ないときはスライムの道を作っている所）
+			# 作る画面（=settings 設定の窓、=link 押し板のつなぎ先、=warn 注意の窓、=hover 指しているマス、=enemies 敵のタブ。ないときはスライムの道を作っている所）
 			var what := a.trim_prefix("--edit").trim_prefix("=")
 			for id in Codex.ENTRIES:
 				progress.seen[id] = true
@@ -504,6 +513,20 @@ func _apply_args() -> void:
 					editor.click_cell(Vector2i(4, 2))
 					editor._set_group(1)
 					editor.tool = "crystal"
+					editor._refresh()
+				"enemies":
+					# 敵のタブ。狼と影を置き、甲虫の道を決めている所
+					editor.tool = "wolf"
+					editor.click_cell(Vector2i(1, 1))
+					editor.tool = "shadow"
+					editor.click_cell(Vector2i(1, 4))
+					editor.tool = "beetle"
+					editor.click_cell(Vector2i(4, 4))
+					editor.click_cell(Vector2i(4, 4))
+					editor.click_cell(Vector2i(4, 4), true)
+					for c in [Vector2i(5, 4), Vector2i(5, 5), Vector2i(4, 5)]:
+						editor.click_cell(c)
+					editor._set_group(2)
 					editor._refresh()
 				_:
 					editor.tool = "slime"

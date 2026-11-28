@@ -10,7 +10,9 @@ signal custom_edit(id: String)
 
 const GOLD := Color("ffd23f")
 const DIM := Color(0.8, 0.83, 0.9)
-const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "settings"]
+const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "settings", "ending"]
+## 終わりの言葉の1行が出る間（秒）
+const ENDING_STEP := 4.0
 ## 基本ルールの説明（初めてスタートを押したときと、ステージを選ぶ画面のボタンから）
 const RULES := [
 	"行動1つで1ターン。敵も1ターンに1歩動く。",
@@ -50,6 +52,10 @@ var _codex_sprite: StackSprite
 var _sfx_buttons: Array = []
 var _bgm_buttons: Array = []
 var _full_button: Button
+var _ending_text: Label
+var _ending_done: Button
+var _ending_more: Label
+var _ending_t := 0.0
 
 func _ready() -> void:
 	layer = 3
@@ -69,6 +75,7 @@ func _ready() -> void:
 	_build_custom()
 	_build_codex()
 	_build_settings()
+	_build_ending()
 
 func _page(name: String) -> Control:
 	var c := Control.new()
@@ -116,6 +123,50 @@ func _build_title() -> void:
 	_button(p, "カスタム", Vector2(120, 86), 80, func(): open("custom"))
 	_button(p, "図鑑", Vector2(120, 106), 80, func(): open("codex"))
 	_button(p, "設定", Vector2(120, 126), 80, func(): open("settings"))
+
+# ---- 終わりの言葉（最後のぬしを倒したあと。【提案】） ----
+
+func _build_ending() -> void:
+	var p := _page("ending")
+	var dark := ColorRect.new()
+	dark.color = Color(0.01, 0.01, 0.03, 0.82)
+	dark.size = Vector2(320, 180)
+	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(dark)
+	_text(p, Vector2(0, 20), 320, "瞳の記憶　おわり", true, GOLD)
+	_ending_text = UiText.label(true)
+	_ending_text.position = Vector2(30, 64)
+	_ending_text.size = Vector2(260, 60)
+	_ending_text.custom_minimum_size = Vector2(260, 0)
+	_ending_text.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_ending_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ending_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(_ending_text)
+	_ending_more = _text(p, Vector2(0, 140), 320, "クリックで次へ", false, DIM)
+	_ending_done = _button(p, "はじめの画面へ", Vector2(110, 150), 100, func(): open("title"))
+
+## 終わりの言葉を、1つずつ出していく（ENDING_STEP 秒か、クリックで次へ）。
+func _refresh_ending() -> void:
+	_ending_t = 0.0
+	_show_ending_lines(1)
+
+func _show_ending_lines(n: int) -> void:
+	var lines: Array = Memories.ENDING
+	n = clampi(n, 1, lines.size())
+	_ending_text.text = lines[n - 1]
+	# 出たばかりの言葉は、少しずつ浮かび上がる
+	_ending_text.modulate.a = clampf((_ending_t - (n - 1) * ENDING_STEP) / 0.8, 0.0, 1.0)
+	_ending_done.visible = n >= lines.size()
+	_ending_more.visible = n < lines.size()
+
+func _ending_lines() -> int:
+	return int(_ending_t / ENDING_STEP) + 1
+
+func _input(event: InputEvent) -> void:
+	if visible and page == "ending" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _ending_lines() < Memories.ENDING.size():
+			_ending_t = _ending_lines() * ENDING_STEP
+			_show_ending_lines(_ending_lines())
 
 # ---- 基本ルール ----
 
@@ -275,6 +326,12 @@ func _refresh_codex() -> void:
 		t.pressed.connect(func(): Sfx.play("ui_click"); codex_group = g; _refresh_codex())
 		_codex_tabs.add_child(t)
 	_clear(_codex_grid)
+	# 名前が長い分類（ぬしの名前など）は2列にして、右の説明の欄にかぶらないようにする
+	var longest := 0
+	for id in Codex.ENTRIES:
+		if Codex.group(id) == codex_group:
+			longest = maxi(longest, Codex.entry_name(id).length())
+	_codex_grid.columns = 3 if longest <= 4 else 2
 	var first := ""
 	for id in Codex.ENTRIES:
 		if Codex.group(id) != codex_group:
@@ -499,6 +556,8 @@ func open(name: String) -> void:
 			_refresh_codex()
 		"settings":
 			_refresh_settings()
+		"ending":
+			_refresh_ending()
 
 ## 今のページを書き直す（設定が外から変わったとき）。
 func refresh() -> void:
@@ -518,6 +577,9 @@ func back() -> bool:
 func _process(delta: float) -> void:
 	if visible and page == "codex" and _codex_cam != null:
 		_codex_cam.angle = wrapf(_codex_cam.angle + delta * 0.8, -PI, PI)
+	if visible and page == "ending":
+		_ending_t += delta
+		_show_ending_lines(_ending_lines())
 
 ## 子をすべて外して消す。押されたボタンが自分の入れ物を作り直すことがあるので、すぐには消さない（queue_free）。
 func _clear(node: Node) -> void:
