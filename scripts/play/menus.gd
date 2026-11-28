@@ -37,6 +37,8 @@ var _region_info: Label
 var _hidden_row: HBoxContainer
 var _info: Label
 var _codex_grid: GridContainer
+## 画面の確認：エディタの中で動いているときの注意を出す
+var embedded_note := false
 ## 図鑑で見ている分類（Codex.GROUPS の番号）
 var codex_group := 0
 var _codex_tabs: HBoxContainer
@@ -45,6 +47,9 @@ var _memory_text: Label
 var memory_region := 0
 var _codex_name: Label
 var _codex_text: Label
+var _codex_scroll: ScrollContainer
+## 図鑑でクリックして選んだもの（ボタンから外れたら、これに戻す）
+var _codex_pick := ""
 var _codex_group: Label
 var _codex_cam: StackCamera
 var _codex_holder: Node2D
@@ -52,6 +57,7 @@ var _codex_sprite: StackSprite
 var _sfx_buttons: Array = []
 var _bgm_buttons: Array = []
 var _full_button: Button
+var _full_note: Label
 var _ending_text: Label
 var _ending_done: Button
 var _ending_more: Label
@@ -77,12 +83,12 @@ func _ready() -> void:
 	_build_settings()
 	_build_ending()
 
-func _page(name: String) -> Control:
+func _page(page_id: String) -> Control:
 	var c := Control.new()
 	c.size = Vector2(320, 180)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(c)
-	_pages[name] = c
+	_pages[page_id] = c
 	return c
 
 func _text(parent: Control, pos: Vector2, w: float, text: String, large := false, col := Color.WHITE) -> Label:
@@ -117,8 +123,7 @@ func _back_button(parent: Control) -> void:
 
 func _build_title() -> void:
 	var p := _page("title")
-	_text(p, Vector2(0, 26), 320, "灯りの瞳　箱庭外伝", true, GOLD)
-	_text(p, Vector2(0, 42), 320, "高さと敵の動きを読む、ターン制の箱庭パズル（試作）", false, DIM)
+	_text(p, Vector2(0, 34), 320, "灯りの瞳　箱庭外伝", true, GOLD)
 	_button(p, "スタート", Vector2(120, 66), 80, func(): open("stages" if progress.flags.has("rules") else "rules"))
 	_button(p, "カスタム", Vector2(120, 86), 80, func(): open("custom"))
 	_button(p, "図鑑", Vector2(120, 106), 80, func(): open("codex"))
@@ -273,6 +278,9 @@ func _refresh_stages() -> void:
 
 # ---- 図鑑 ----
 
+## 図鑑の説明の幅（右に送る棒の分をあける）
+const CODEX_TEXT_W := 114.0
+
 func _build_codex() -> void:
 	var p := _page("codex")
 	_text(p, Vector2(0, 6), 320, "図鑑", true, GOLD)
@@ -298,13 +306,19 @@ func _build_codex() -> void:
 	p.add_child(panel)
 	_codex_group = _text(p, Vector2(186, 26), 126, "", false, DIM)
 	_codex_name = _text(p, Vector2(186, 38), 126, "", true, GOLD)
+	# 説明が長いときは、ホイールで送れるようにする
+	_codex_scroll = ScrollContainer.new()
+	_codex_scroll.position = Vector2(188, 90)
+	_codex_scroll.size = Vector2(124, 66)
+	_codex_scroll.custom_minimum_size = Vector2(124, 66)
+	_codex_scroll.clip_contents = true
+	_codex_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(_codex_scroll)
 	_codex_text = UiText.label()
-	_codex_text.position = Vector2(189, 90)
-	_codex_text.size = Vector2(122, 66)
-	_codex_text.custom_minimum_size = Vector2(122, 0)
+	_codex_text.custom_minimum_size = Vector2(CODEX_TEXT_W, 0)
 	_codex_text.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_codex_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(_codex_text)
+	_codex_scroll.add_child(_codex_text)
 	_codex_cam = StackCamera.new()
 	_codex_cam.key_turn = false
 	add_child(_codex_cam)
@@ -342,17 +356,34 @@ func _refresh_codex() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		if progress.has_seen(id):
 			b.text = Codex.entry_name(id)
+			# 重ねると見られる。クリックで選ぶと、ボタンから外れてもそれを出したまま（説明を送りに行ける）
 			b.mouse_entered.connect(func(): _show_entry(id))
-			b.pressed.connect(func(): _show_entry(id))
+			b.mouse_exited.connect(func(): _show_entry(_codex_pick))
+			b.pressed.connect(func(): _codex_pick = id; _show_entry(id); _mark_codex_pick())
 			if first == "":
 				first = id
 		else:
 			b.text = "？？？"
 			b.disabled = true
+		b.set_meta("id", id)
 		_codex_grid.add_child(b)
+	_codex_pick = first
 	_show_entry(first)
+	_mark_codex_pick()
+
+## 図鑑でクリックして選んだことにする（画面の確認とテスト）。
+func pick_codex(id: String) -> void:
+	_codex_pick = id
+	_show_entry(id)
+	_mark_codex_pick()
+
+## 選んでいるものの名前を金色に。
+func _mark_codex_pick() -> void:
+	for b in _codex_grid.get_children():
+		b.modulate = GOLD if b.get_meta("id", "") == _codex_pick and _codex_pick != "" else Color.WHITE
 
 func _show_entry(id: String) -> void:
+	_codex_scroll.scroll_vertical = 0
 	if _codex_sprite != null:
 		_codex_sprite.free()
 		_codex_sprite = null
@@ -519,7 +550,9 @@ func _build_settings() -> void:
 		_sfx_buttons.append(b)
 	_text(p, Vector2(40, 98), 70, "全画面", false, DIM)
 	_full_button = _button(p, "", Vector2(120, 96), 64, func(): progress.fullscreen = not progress.fullscreen; _apply_settings())
-	var note := _text(p, Vector2(0, 122), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
+	# Godot エディタの「ゲーム」タブの中で動いているときは、全画面にできない
+	_full_note = _text(p, Vector2(0, 111), 320, "Godot エディタの中で動いているので、全画面にはできない", false, Color("ff9f7a"))
+	var note := _text(p, Vector2(0, 128), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
 	note.size = Vector2(320, 26)
 	_back_button(p)
 
@@ -531,6 +564,7 @@ func _refresh_settings() -> void:
 		var b: Button = _bgm_buttons[i]
 		b.modulate = GOLD if i == progress.bgm else Color.WHITE
 	_full_button.text = "オン" if progress.fullscreen else "オフ"
+	_full_note.visible = Engine.is_embedded_in_editor() or embedded_note
 
 func _apply_settings() -> void:
 	Sfx.level = progress.sfx
@@ -540,12 +574,12 @@ func _apply_settings() -> void:
 
 # ---- 開く・閉じる ----
 
-func open(name: String) -> void:
-	page = name
+func open(page_id: String) -> void:
+	page = page_id
 	visible = true
 	for k in _pages:
-		_pages[k].visible = k == name
-	match name:
+		_pages[k].visible = k == page_id
+	match page_id:
 		"stages":
 			_refresh_stages()
 		"memories":

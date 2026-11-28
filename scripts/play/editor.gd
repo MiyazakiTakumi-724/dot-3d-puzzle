@@ -635,13 +635,13 @@ func escape() -> bool:
 
 ## 下の帯の1行目：いま指しているマスと、クリックで何をするか。
 func _hover_text() -> String:
-	var name: String = StageEdit.TOOLS[tool][0]
+	var tool_name: String = StageEdit.TOOLS[tool][0]
 	if edit == null or not edit.in_bounds(hover):
-		return "「%s」を選んでいる　クリック 置く　右クリック 消す" % name
+		return "「%s」を選んでいる　クリック 置く　右クリック 消す" % tool_name
 	var where := "（%d, %d）高さ %d" % [hover.x + 1, hover.y + 1, edit.height(hover)]
 	if tool == "erase":
 		return where + "　クリック ここを消す（何もなければ1段低く）"
-	return where + "　クリック「%s」を置く　右クリック 消す" % name
+	return where + "　クリック「%s」を置く　右クリック 消す" % tool_name
 
 func _process(_delta: float) -> void:
 	if not visible or board == null or board.state == null or edit == null:

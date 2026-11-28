@@ -13,8 +13,8 @@ static func flag() -> VoxelModel:
 		VoxelDraw.fill(m, Vector3i(7, 11, 0), Vector3i(8, 12, 40), Color("8a5a32"))
 		VoxelDraw.ellipsoid(m, Vector3(7.5, 11.5, 41.5), Vector3(2, 2, 2), Color("ffd23f"))
 		for z in range(26, 39):
-			var len := 13 - absi(z - 32) / 3
-			for x in range(9, 9 + len):
+			var span := 13 - absi(z - 32) / 3
+			for x in range(9, 9 + span):
 				var wave := int(round(sin((x - 9) * 0.6) * 1.2))
 				var c := Color("e8463a") if (z + x) % 7 != 0 else Color("ff7a6a")
 				m.set_voxel(Vector3i(x, 12 + wave, z), c)

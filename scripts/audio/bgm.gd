@@ -32,12 +32,12 @@ func _ready() -> void:
 		_players.append(p)
 
 ## 曲を替える（"" で止める）。同じ曲なら何もしない。
-func play(name: String) -> void:
-	if name == want:
+func play(track: String) -> void:
+	if track == want:
 		return
-	want = name
-	if name != "" and not _streams.has(name):
-		_load(name)
+	want = track
+	if track != "" and not _streams.has(track):
+		_load(track)
 
 ## 手があいたときに作っておく（次に鳴らすときに待たない）。
 func warm(names: Array) -> void:
@@ -56,37 +56,37 @@ static func region_track(r: int) -> String:
 	const NAMES := ["grass", "hill", "mist", "lava", "tower"]
 	return NAMES[r] if r >= 0 and r < NAMES.size() else "grass"
 
-func _path(name: String) -> String:
-	return "%s/%s_v%d.pcm" % [DIR, name, BgmSynth.VERSION]
+func _path(track: String) -> String:
+	return "%s/%s_v%d.pcm" % [DIR, track, BgmSynth.VERSION]
 
 ## 前もって作ってある曲。
-static func baked_path(name: String) -> String:
-	return "res://audio/bgm/%s.ogg" % name
+static func baked_path(track: String) -> String:
+	return "res://audio/bgm/%s.ogg" % track
 
-func _load(name: String) -> void:
-	if ResourceLoader.exists(baked_path(name)):
-		_streams[name] = load(baked_path(name))
+func _load(track: String) -> void:
+	if ResourceLoader.exists(baked_path(track)):
+		_streams[track] = load(baked_path(track))
 		return
-	if FileAccess.file_exists(_path(name)):
-		var bytes := FileAccess.get_file_as_bytes(_path(name))
+	if FileAccess.file_exists(_path(track)):
+		var bytes := FileAccess.get_file_as_bytes(_path(track))
 		if bytes.size() > 0:
-			_streams[name] = BgmSynth.to_stream(bytes)
+			_streams[track] = BgmSynth.to_stream(bytes)
 			return
 	_start_render()
 
 func _start_render() -> void:
 	if _task >= 0:
 		return
-	var name := want
-	if name == "" or _streams.has(name):
-		name = ""
-		while not _warm.is_empty() and name == "":
+	var track := want
+	if track == "" or _streams.has(track):
+		track = ""
+		while not _warm.is_empty() and track == "":
 			var n: String = _warm.pop_front()
 			if not _streams.has(n) and not FileAccess.file_exists(_path(n)) and not ResourceLoader.exists(baked_path(n)):
-				name = n
-	if name == "":
+				track = n
+	if track == "":
 		return
-	_task_name = name
+	_task_name = track
 	_task = WorkerThreadPool.add_task(func(): _task_bytes = BgmSynth.to_bytes(BgmSynth.render(_task_name)))
 
 func _process(delta: float) -> void:

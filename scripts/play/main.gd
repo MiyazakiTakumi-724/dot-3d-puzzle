@@ -3,7 +3,7 @@ extends Node2D
 ##
 ## 画面の確認：`godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
 ## （`--select=0` で0番の敵の動きを出す、`--routes` で全員、`--far` で全体、`--points` でポイントの窓、`--hint` でヒントの窓、
-##  `--menu`（`=stages`・`=codex`・`=settings`）ではじめの画面、`--frames=30` で写すまでのフレーム、
+##  `--menu`（`=stages`・`=codex`・`=settings`）ではじめの画面、`--codex=beetle` で図鑑のその項目（`:20` で説明を送る）、`--frames=30` で写すまでのフレーム、
 ##  `--solve` で最短の手順を全部進める（`--solve=shard` は記憶のかけらを取る手順）、`--unlock` ですべて開ける、`--seen` で図鑑をすべて見たことにする。
 ##  写すときは記録を読まず、保存もしない）
 
@@ -92,6 +92,8 @@ func _ready() -> void:
 	StackCamera.apply_pixel_scale(self)
 	PuzzleBoard.warm_models()
 	_on_settings(false)
+	if not progress.fullscreen:
+		_fit_window.call_deferred()
 	_load_stage(0)
 	show_menu("title")
 	_apply_args()
@@ -103,19 +105,41 @@ func _screenshot_mode() -> bool:
 	return false
 
 ## 鳴らす曲を替える（BGM がないときは何もしない）。
-func _music(name: String) -> void:
+func _music(track: String) -> void:
 	if bgm:
-		bgm.play(name)
+		bgm.play(track)
 
 func _on_settings(save := true) -> void:
 	Sfx.level = progress.sfx
 	Bgm.level = progress.bgm
-	if not _screenshot_mode() and DisplayServer.get_name() != "headless":
+	if can_change_window():
 		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if progress.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != want:
 			DisplayServer.window_set_mode(want)
+			if want == DisplayServer.WINDOW_MODE_WINDOWED:
+				_fit_window.call_deferred()
 	if save and not _screenshot_mode():
 		progress.save_file()
+
+## 全画面とウィンドウを切りかえられるか。Godot エディタの「ゲーム」タブの中で動いているとき（F5 の初めの設定）は、
+## ウィンドウのままでしか動けないので変えない（変えようとするとエラーが出る）。画面の確認と headless でも変えない。
+static func can_change_window() -> bool:
+	return not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless" and not _screenshot_args()
+
+static func _screenshot_args() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--screenshot"):
+			return true
+	return false
+
+## ウィンドウを、画面に収まる一番大きい整数倍の大きさにして真ん中に置く（WindowFit）。
+func _fit_window() -> void:
+	if not can_change_window() or DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+		return
+	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+	var size := WindowFit.size_for(usable.size)
+	DisplayServer.window_set_size(size)
+	DisplayServer.window_set_position(WindowFit.centered(usable, size))
 
 # ---- ステージ ----
 
@@ -543,6 +567,19 @@ func _apply_args() -> void:
 				menus.open(menus.page)
 		elif a.begins_with("--menu"):
 			show_menu(a.trim_prefix("--menu=") if a.contains("=") else "title")
+		elif a == "--embedded":
+			# エディタの「ゲーム」タブの中で動いているときの、設定の注意を出す
+			menus.embedded_note = true
+			menus.refresh()
+		elif a.begins_with("--codex="):
+			# 図鑑でその id を選んだところ（`--codex=beetle:20` で説明を 20px 送る）
+			var parts := a.trim_prefix("--codex=").split(":")
+			menus.codex_group = Codex.group(parts[0])
+			show_menu("codex")
+			menus.pick_codex(parts[0])
+			if parts.size() > 1:
+				await get_tree().process_frame
+				menus._codex_scroll.scroll_vertical = int(parts[1])
 		elif a.begins_with("--stage="):
 			start_stage(stage_ids.find(a.trim_prefix("--stage=")))
 		elif a.begins_with("--angle="):

@@ -826,7 +826,7 @@ func enemy_under(screen: Vector2) -> int:
 
 # ---- 動きを見せる ----
 
-func _start_anim(before: PuzzleState) -> void:
+func _start_anim(_before: PuzzleState) -> void:
 	_hero_segs.clear()
 	_enemy_moves.clear()
 	_crate_move.clear()

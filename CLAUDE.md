@@ -30,8 +30,13 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
   遊ぶときは `board.aim_cell`：主人公の体は数えず、そこで何もできなければ、上の面にカーソルが入っている行動できるマス（自分・となり・縄の先）にする
   （主人公の頭や遠くの木に隠れたとなりのマスを指せる。2026-11-29）。
 - 作る画面の道具は、地面・ギミック・敵・道具・主人公と旗のタブに分け、アイコン（`ToolIcons`、模型から作る）を付けた。指しているマスは枠と薄い色で出る。
-- 全画面 1920×1080 がはじめ（F11）。
-- テストはGUTで123件、すべて通る（40秒ほど）。
+- 全画面 1920×1080 がはじめ（F11）。ウィンドウにすると、画面に収まる一番大きい 640×360 の整数倍で真ん中に置く（`WindowFit`）。
+  Godot エディタの「ゲーム」タブの中で動いているとき（F5 の初めの設定、`Engine.is_embedded_in_editor()`）は全画面にできないので、
+  切りかえず、設定のページに注意を出す（`main.can_change_window`）。画面が勝手に消えないのを止める設定は切ってある（keep_screen_on=false）。
+- エディタの警告（GDScript の warning）は0件にしてある。整数の割り算の警告だけは、わざとなので project.godot で切ってある。
+  確かめ方：全部の警告を「エラー」にした override.cfg を置いて、`godot --headless --check-only --script res://<file>` を1つずつ（終わったら override.cfg を消す）。
+- 図鑑の説明は、長いとホイールで送れる。ボタンに重ねると見られて、クリックで選ぶとボタンから外れてもそのまま（`pick_codex`）。
+- テストはGUTで126件、すべて通る（40秒ほど）。
 
 ## コマンド
 
@@ -48,7 +53,7 @@ godot --headless -s tools/bgm_render.gd -- <WAV の置き場>   # BGM を WAV �
 - 画面の確認（クラウドでは `xvfb-run -a godot --path . --rendering-driver opengl3 ...`）：
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
   （`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
-  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
+  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--codex=beetle`（`:20` で説明を送る）図鑑のその項目、`--embedded` エディタの中で動いているときの設定の注意、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
   `--edit` 作る画面（`=settings` 設定の窓・`=link` 押し板のつなぎ先・`=warn` 注意の窓・`=hover` 指しているマス・`=enemies` 敵のタブ。ふつうはスライムの道を決めているところ）、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
 - `tools/solve.gd -- 05 --write` は最短の手数・目標ターン数・最短の手順（solution）と、かけらを取る最短の手順（shard_solution）をステージの JSON に書く。
   広い面は数十秒〜数分かかるので、いくつかに分けて並べて走らせる（このマシンは記憶が15GBなので、並べるのは2つまで）。
@@ -66,6 +71,7 @@ scripts/puzzle/  パズルのルール（RefCounted、描画に依存しない�
   regions.gd         地方（10面ずつ・裏ステージ・開く条件・次のステージ・番号の表示）
   memories.gd        瞳の記憶（地方ごとの言葉）。【提案】
   stage_edit.gd      カスタムのステージを道具で書きかえる（作る画面のルール）。custom_stages.gd は保存と一覧
+  window_fit.gd      ウィンドウで遊ぶときの大きさ（画面に収まる 640×360 の整数倍）と置く所
   progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面）。user://progress.json。星
   codex.gd           図鑑の一覧（id → 分類・名前・説明）
 scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
@@ -84,6 +90,7 @@ scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲ�
                  なるべく書き換えない（書き換えたら、ここに書く）。stack_sprite.gd に view_extent（全体を見るときの描く範囲）を足した。
                  stack_camera.gd に key_turn（false で Q/E の回転をしない）を足した。voxel_model.gd に atlas()（輪切りを縦に並べた1枚の絵）、
                  stack_sprite.gd はそれを draw_texture_rect_region で描く（copy_layers・layer_count）。
+                 警告をなくすため、terrain.gd（使っていない変数・引数）と atmosphere.gd（len という名前）を少し直した（動きは同じ）。
 tests/           GUTのテスト
 addons/gut/      GUT 9.5.0（アクションゲームと同じく gut_loader.gd の1行を直して 4.7 で動かしている）
 ```

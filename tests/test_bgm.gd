@@ -2,18 +2,18 @@ extends GutTest
 ## BGM（2026-11-27）：曲はコードで作る。同じ名前なら同じ曲で、つなぎ目なく繰り返せる長さ。
 
 func test_every_track_renders_a_loop_of_whole_bars():
-	for name in BgmSynth.TRACKS:
-		var t: Dictionary = BgmSynth.TRACKS[name]
-		var s := BgmSynth.render(name, 2)
+	for track in BgmSynth.TRACKS:
+		var t: Dictionary = BgmSynth.TRACKS[track]
+		var s := BgmSynth.render(track, 2)
 		var want := int(round(2 * 4 * 60.0 / float(t["bpm"]) * BgmSynth.RATE))
-		assert_eq(s.size(), want, "%s は2小節ちょうど" % name)
+		assert_eq(s.size(), want, "%s は2小節ちょうど" % track)
 		var peak := 0.0
 		var energy := 0.0
 		for v in s:
 			peak = maxf(peak, absf(v))
 			energy += v * v
-		assert_true(peak <= 1.0, "%s は割れない" % name)
-		assert_true(energy > 10.0, "%s は音が鳴っている" % name)
+		assert_true(peak <= 1.0, "%s は割れない" % track)
+		assert_true(energy > 10.0, "%s は音が鳴っている" % track)
 
 func test_same_name_same_music():
 	var a := BgmSynth.render("grass", 1)

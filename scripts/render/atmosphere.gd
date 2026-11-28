@@ -187,9 +187,9 @@ class Motes extends Node2D:
 				"mist":
 					# 霧のすじ：横に長い、うすい白
 					var a: float = 0.1 + 0.06 * sin(_t * 0.7 + p[3])
-					var len: float = 6.0 + 8.0 * p[2]
-					draw_rect(Rect2(s - Vector2(len * 0.5, 0.0), Vector2(len, w * 2.0)), Color(0.9, 0.94, 1.0, a))
-					draw_rect(Rect2(s - Vector2(len * 0.3, w * 2.0), Vector2(len * 0.6, w * 2.0)), Color(0.9, 0.94, 1.0, a * 0.7))
+					var streak: float = 6.0 + 8.0 * p[2]
+					draw_rect(Rect2(s - Vector2(streak * 0.5, 0.0), Vector2(streak, w * 2.0)), Color(0.9, 0.94, 1.0, a))
+					draw_rect(Rect2(s - Vector2(streak * 0.3, w * 2.0), Vector2(streak * 0.6, w * 2.0)), Color(0.9, 0.94, 1.0, a * 0.7))
 					size = 0.0  # 点は描かない
 			if size > 0.0:
 				draw_rect(Rect2(s, Vector2(size, size)), c)

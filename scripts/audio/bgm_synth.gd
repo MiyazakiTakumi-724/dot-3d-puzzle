@@ -263,7 +263,7 @@ static func _tone(out: PackedFloat32Array, start: float, dur: float, freq: float
 static func _pad(out: PackedFloat32Array, start: float, dur: float, freqs: Array, vol: float) -> void:
 	var n := out.size()
 	var s0 := int(start * RATE)
-	var len := int(dur * RATE)
+	var count := int(dur * RATE)
 	var atk := 0.15 * RATE
 	var rel := 0.25 * RATE
 	var incs := PackedFloat32Array()
@@ -271,11 +271,11 @@ static func _pad(out: PackedFloat32Array, start: float, dur: float, freqs: Array
 	for f in freqs:
 		incs.append(f / RATE)
 		phs.append(0.0)
-	var total := len + int(rel)
+	var total := count + int(rel)
 	for i in total:
 		var env := minf(1.0, i / atk)
-		if i > len:
-			env *= 1.0 - (i - len) / rel
+		if i > count:
+			env *= 1.0 - (i - count) / rel
 		var x := 0.0
 		for k in incs.size():
 			phs[k] = fposmod(phs[k] + incs[k], 1.0)
@@ -312,10 +312,10 @@ static func _drums(out: PackedFloat32Array, bar_t: float, beat: float, kind: Str
 static func _kick(out: PackedFloat32Array, start: float) -> void:
 	var n := out.size()
 	var s0 := int(start * RATE)
-	var len := int(0.14 * RATE)
+	var count := int(0.14 * RATE)
 	var ph := 0.0
-	for i in len:
-		var t := float(i) / len
+	for i in count:
+		var t := float(i) / count
 		ph += (110.0 - 70.0 * t) / RATE
 		out[(s0 + i) % n] += sin(TAU * ph) * (1.0 - t) * (1.0 - t) * 0.3
 
@@ -323,14 +323,14 @@ static func _kick(out: PackedFloat32Array, start: float) -> void:
 static func _hit(out: PackedFloat32Array, start: float, dur: float, vol: float, bright: float) -> void:
 	var n := out.size()
 	var s0 := int(start * RATE)
-	var len := int(dur * RATE)
+	var count := int(dur * RATE)
 	var lp := 0.0
 	var off := (s0 * 7) % _noise.size()
-	for i in len:
+	for i in count:
 		var x := _noise[(off + i) % _noise.size()]
 		lp += (1.0 - bright) * (x - lp)
 		var v := x - lp if bright > 0.5 else lp
-		var e := 1.0 - float(i) / len
+		var e := 1.0 - float(i) / count
 		out[(s0 + i) % n] += v * e * e * vol
 
 static func _make_noise() -> void:

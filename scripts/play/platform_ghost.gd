@@ -70,7 +70,6 @@ func sync() -> void:
 	_sprite.copy_layers(source)
 	_sprite.refresh()
 	# 板より後に描く（板の上に線が見えるように）
-	var ph := board.platform_height_at(source.world_pos)
 	z_index = clampi(int(board.camera.depth_key(source.world_pos)) * StackSprite.Z_PER_PX + StackSprite.Z_PER_PX - 1, -4000, 4000)
 	_sprite.z_index = 0
 	_sprite.queue_redraw()

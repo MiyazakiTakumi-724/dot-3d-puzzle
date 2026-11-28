@@ -725,7 +725,9 @@ func _move_ball(b: Vector3i, to: Vector2i, kind: String) -> Variant:
 	events.append({"t": "ball_roll", "kind": kind, "from": from, "to": to, "z0": hb, "z1": hn})
 	if e >= 0:
 		_ball_hits(e, nb)
-		return null if not balls.has(nb) else nb
+		if not balls.has(nb):
+			return null
+		return nb
 	return nb
 
 ## 坂の上の鉄球は、坂でない所に着くまで下へ転がる。
