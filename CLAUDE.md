@@ -22,7 +22,7 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 - はじめの画面（はじめる／つづき（N面）・ステージを選ぶ・カスタム・図鑑・設定。重ねると下に1行の説明）。基本ルールはステージを選ぶ画面のボタンから。図鑑は敵・ギミック・地形・アイテムのタブ。
 - 2026-11-29 の桜井さんの原則でのレビューの直し（レビューは `/mnt/project-files/reviews/puzzle-game-sakurai-review.md`、design.md 1・7・8・10・11章）：
   - 詰まったとき（`StuckHelp`）：2回続けて失敗・自分で4回やり直す・その面で3分で、ヒントとお手本（最短の手順を動かして見せる。`main.start_demo`）のボタン。
-    ターン切れの窓に「このまま続ける（星なし）」（`PuzzleState.continue_past_par`・`par_limit`）。目標を超えたクリアは星0で、次の面は開く。【提案】ユーザーに聞いている。
+    ターン切れのあと続ける案は、ユーザーが「今のまま」を選んだので入れない（ターン切れは負けのまま）。
   - ポイントとヒントは画面の下の帯。1〜4面のポイントを短く。地方3〜5の全部の面にヒント。
   - 広い面は陸にちょうど収まる大きさ（`ViewFit`）。主人公が上下の文字の下に入りそうなときだけ画面をずらす（`main._hero_nudge`）。
   - 手ごたえ：当たった瞬間に止める・火花・白く光って飛んで消える・「まとめて倒した！」（`board._burst`、アクションゲームの HitSpark・DefeatFx・flash.gdshader）。
@@ -46,7 +46,7 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 - エディタの警告（GDScript の warning）は0件にしてある。整数の割り算の警告だけは、わざとなので project.godot で切ってある。
   確かめ方：全部の警告を「エラー」にした override.cfg を置いて、`godot --headless --check-only --script res://<file>` を1つずつ（終わったら override.cfg を消す）。
 - 図鑑の説明は、長いとホイールで送れる。ボタンに重ねると見られて、クリックで選ぶとボタンから外れてもそのまま（`pick_codex`）。
-- テストはGUTで148件、すべて通る（30秒ほど）。
+- テストはGUTで145件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -64,7 +64,7 @@ godot --headless -s tools/bgm_render.gd -- <WAV の置き場>   # BGM を WAV �
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
   （`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
   `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--codex=beetle`（`:20` で説明を送る）図鑑のその項目、`--embedded` エディタの中で動いているときの設定の注意、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
-  `--help-ready` ヒントとお手本のボタンが出たところ、`--demo=3` お手本の3手目、`--demo-end` お手本おわりの窓、`--continue` ターン切れのあと続けたところ、`--bump=E` 歩けない向きへ押したところ、
+  `--help-ready` ヒントとお手本のボタンが出たところ、`--demo=3` お手本の3手目、`--demo-end` お手本おわりの窓、`--bump=E` 歩けない向きへ押したところ、
   `--late=20` で `--solve` の最後の1手を20フレームあとに（倒した瞬間を写す。`--frames=29` など）、`--menu=keys` キーの割り当て、
   `--edit` 作る画面（`=settings` 設定の窓・`=link` 押し板のつなぎ先・`=warn` 注意の窓・`=hover` 指しているマス・`=enemies` 敵のタブ。ふつうはスライムの道を決めているところ）、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
 - `tools/solve.gd -- 05 --write` は最短の手数・目標ターン数・最短の手順（solution）と、かけらを取る最短の手順（shard_solution）をステージの JSON に書く。
@@ -87,7 +87,7 @@ scripts/puzzle/  パズルのルール（RefCounted、描画に依存しない�
   memories.gd        瞳の記憶（地方ごとの言葉）。【提案】
   stage_edit.gd      カスタムのステージを道具で書きかえる（作る画面のルール）。custom_stages.gd は保存と一覧
   window_fit.gd      ウィンドウで遊ぶときの大きさ（画面に収まる 640×360 の整数倍）と置く所
-  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面・キー）。user://progress.json。星（目標を超えたら0）と star_goal（次の星の線）
+  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面・キー）。user://progress.json。星と star_goal（次の星の線）
   codex.gd           図鑑の一覧（id → 分類・名前・説明）
 scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
   board.gd           地形（Terrain）・小物・主人公・敵・鉄球を置き、動きを見せる。入力は try_action / click

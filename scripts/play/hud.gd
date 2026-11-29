@@ -12,7 +12,6 @@ signal undo_pressed
 signal menu_pressed
 signal hint_pressed
 signal demo_pressed
-signal continue_pressed
 
 const PANEL_BG := Color(0.07, 0.08, 0.13, 0.92)
 const PANEL_EDGE := Color(0.55, 0.6, 0.75)
@@ -352,7 +351,7 @@ func update_state(st: PuzzleState) -> void:
 	_goal.text = "目標：" + "・".join(goals)
 	var left := st.stage.par - st.turn
 	_turns.text = "ターン %d / %d" % [st.turn, st.stage.par]
-	_turns.modulate = Color(1, 0.45, 0.4) if left <= 2 and st.par_limit else Color.WHITE
+	_turns.modulate = Color(1, 0.45, 0.4) if left <= 2 else Color.WHITE
 	_best.text = star_line(st)
 	_best.modulate = GOLD if st.stage.best > 0 and Progress.star_goal(st.turn, st.stage.best, st.stage.par).x > 0 else DIM
 	var items := PackedStringArray()
@@ -373,8 +372,6 @@ func update_state(st: PuzzleState) -> void:
 static func star_line(st: PuzzleState) -> String:
 	if st.result == PuzzleState.Result.CLEARED:
 		return ""
-	if not st.par_limit and st.turn >= st.stage.par:
-		return "目標を超えた（星なし）"
 	if st.stage.best <= 0:
 		return "のこり %d" % maxi(0, st.stage.par - st.turn)
 	var g := Progress.star_goal(st.turn, st.stage.best, st.stage.par)
@@ -391,9 +388,7 @@ func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next
 	_stars_shown = 0
 	_panel_stars.text = "☆☆☆"
 	var lines := ["%dターン（目標 %d）" % [turns, s.par]]
-	if s.par > 0 and turns > s.par:
-		lines.append("目標を超えてクリア（星なし）。次は目標の中で！")
-	elif turns <= s.best:
+	if turns <= s.best:
 		lines.append("最短の手数でクリア！")
 	else:
 		lines.append("最短は %dターン" % s.best)
@@ -426,9 +421,6 @@ func show_fail(reason: String) -> void:
 			_panel_title.text = "ターン切れ"
 			_panel_text.text = "目標のターン数を使い切った"
 	var buttons := [["1手戻す（%s）" % KeyBinds.label("undo"), undo_pressed], ["やり直す（%s）" % KeyBinds.label("retry"), retry_pressed]]
-	if reason == "turns":
-		# このまま続ける（星なし。2026-11-29、#211 クリアできないよりマシ）
-		buttons.append(["このまま続ける（星なし）", continue_pressed])
 	if _hint_ready:
 		buttons.append(["ヒント（%s）" % KeyBinds.label("hint"), hint_pressed])
 	if _demo_ready:

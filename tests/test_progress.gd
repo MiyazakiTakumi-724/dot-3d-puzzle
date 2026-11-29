@@ -48,11 +48,6 @@ func test_seen_things_and_settings_are_saved():
 	assert_true(q.fullscreen)
 	DirAccess.remove_absolute("user://test_progress2.json")
 
-## 目標を超えてクリアしたら星なし（2026-11-29、ターン切れのあと続けたとき）
-func test_no_star_over_par():
-	assert_eq(Progress.stars(14, 10, 13), 0)
-	assert_eq(Progress.stars(14, 10, 0), 1, "目標のない面（カスタムのためし）は1つ")
-
 ## 次の星の線（2026-11-29、#023 目の前に吊るす）：今のターンから、まだ取れる一番多い星と、そのターン数
 func test_star_goal():
 	assert_eq(Progress.star_goal(0, 10, 15), Vector2i(3, 10))

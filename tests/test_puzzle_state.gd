@@ -393,25 +393,6 @@ func test_gate_closing_on_enemy_kills_it():
 	assert_false(p.gate_open(Vector2i(2, 1)), "弾が水晶に当たって門が閉じる")
 	assert_false(p.enemies[1]["alive"], "門に入ったスライムが挟まれる")
 
-## ターン切れのあと「このまま続ける」（2026-11-29、桜井さんの原則 #211）：目標を超えても続けられ、クリアできる
-func test_continue_after_out_of_turns():
-	var p := _state(["0000"], ["@..G"], [], {"par": 2})
-	p.move(E)
-	p.move(E)
-	assert_eq(p.result, PuzzleState.Result.OUT_OF_TURNS)
-	assert_true(p.continue_past_par())
-	assert_eq(p.result, PuzzleState.Result.PLAYING)
-	assert_false(p.par_limit)
-	p.move(E)
-	assert_eq(p.result, PuzzleState.Result.CLEARED, "目標を超えてもクリアになる")
-	assert_eq(p.turn, 3)
-	assert_false(p.clone().par_limit, "写しても続けたまま")
-
-func test_continue_only_after_out_of_turns():
-	var p := _state(["0000"], ["@..G"], [], {"par": 5})
-	assert_false(p.continue_past_par(), "遊んでいる間は何もしない")
-	assert_true(p.par_limit)
-
 ## 進めないときの理由（2026-11-29、#104 ノーリアクションをなくす）
 func test_block_reason():
 	assert_eq(_state(["02"], ["@."]).block_reason(E), "2段は登れない")

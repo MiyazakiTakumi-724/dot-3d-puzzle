@@ -6,7 +6,7 @@ extends Node2D
 ##  `--menu`（`=stages`・`=codex`・`=settings`）ではじめの画面、`--codex=beetle` で図鑑のその項目（`:20` で説明を送る）、`--frames=30` で写すまでのフレーム、
 ##  `--solve` で最短の手順を全部進める（`--solve=shard` は記憶のかけらを取る手順）、`--unlock` ですべて開ける、`--seen` で図鑑をすべて見たことにする。
 ##  写すときは記録を読まず、保存もしない）
-## 2026-11-29（桜井さんの原則でのレビュー）：詰まったときのヒントとお手本（StuckHelp・start_demo）、ターン切れのあと続ける、
+## 2026-11-29（桜井さんの原則でのレビュー）：詰まったときのヒントとお手本（StuckHelp・start_demo）、
 ## 広い面は陸に合わせた大きさ（ViewFit）、キーは割り当て（KeyBinds）で読み、ゲームパッドでも遊べる（_pad_input）。
 
 var camera: StackCamera
@@ -90,7 +90,6 @@ func _ready() -> void:
 	hud.menu_pressed.connect(_to_menu)
 	hud.hint_pressed.connect(func(): hud.toggle_info("hint"))
 	hud.demo_pressed.connect(start_demo)
-	hud.continue_pressed.connect(_continue_past_par)
 	board.blocked.connect(func(why: String): hud.say(why, board.hero_hud_pos()))
 	board.praised.connect(func(t: String): hud.praise(t); Sfx.play("skill"))
 	stage_ids = Regions.all_ids()
@@ -379,13 +378,6 @@ func _retry() -> void:
 	board.restart()
 	hud.hide_panel()
 	Sfx.play("ui_click")
-
-## ターン切れの窓の「このまま続ける」：目標を外して続ける（星なし。#211）。
-func _continue_past_par() -> void:
-	if board.continue_past_par():
-		hud.hide_panel()
-		hud.update_state(board.state)
-		Sfx.play("ui_click")
 
 # ---- お手本（2026-11-29、#211）：はじめから最短の手順を1手ずつ動かして見せる。何か押すと止めて、はじめに戻す ----
 
@@ -801,8 +793,6 @@ func _apply_args() -> void:
 			_demo_wait = 99.0
 		elif a == "--demo-end":
 			hud.show_demo_end()
-		elif a == "--continue":
-			_continue_past_par()
 		elif a.begins_with("--bump="):
 			# 歩けない向きへ押したところ（`--bump=E`）
 			board.try_action("move", PuzzleSolver.decode(a.trim_prefix("--bump="))[1])

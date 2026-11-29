@@ -115,16 +115,6 @@ func restart() -> void:
 	_rebuild_all()
 	changed.emit()
 
-## ターン切れのあと、このまま続ける（星なし）。戻した局面でも目標で止めない。
-func continue_past_par() -> bool:
-	if not state.continue_past_par():
-		return false
-	for h in history:
-		h.par_limit = false
-	_dying = 0.0
-	changed.emit()
-	return true
-
 func undo() -> bool:
 	if history.is_empty():
 		return false

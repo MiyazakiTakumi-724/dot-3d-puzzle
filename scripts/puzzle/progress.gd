@@ -80,14 +80,12 @@ func cleared(id: String) -> bool:
 func unlocked(ids: Array, i: int) -> bool:
 	return i == 0 or cleared(ids[i - 1])
 
-## 星の数（3：最短の手数、2：最短と目標の真ん中まで、1：目標ターン数以内、0：目標を超えた。目標のない面は1つ）。
+## 星の数（3：最短の手数、2：最短と目標の真ん中まで、1：目標ターン数以内）。
 static func stars(turns: int, best_turns: int, par: int) -> int:
 	if turns <= best_turns:
 		return 3
 	if turns <= _mid(best_turns, par):
 		return 2
-	if par > 0 and turns > par:
-		return 0
 	return 1
 
 static func _mid(best_turns: int, par: int) -> int:

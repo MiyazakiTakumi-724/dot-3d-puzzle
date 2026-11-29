@@ -68,8 +68,6 @@ var turn := 0
 var _hero_step := -1
 var result := Result.PLAYING
 var dead_reason := ""
-## 目標ターン数で止めるか。ターン切れのあと「このまま続ける」を選ぶと false（2026-11-29、桜井さんの原則 #211）
-var par_limit := true
 ## 直前のターンに起きたこと（描画と効果音に使う）
 var events: Array = []
 
@@ -202,7 +200,6 @@ func clone() -> PuzzleState:
 	p.turn = turn
 	p.result = result
 	p.dead_reason = dead_reason
-	p.par_limit = par_limit
 	p._plates = _plates
 	p._crystals = _crystals
 	p._gates = _gates
@@ -991,18 +988,9 @@ func _end_turn() -> void:
 	if _cleared():
 		result = Result.CLEARED
 		events.append({"t": "clear"})
-	elif par_limit and stage.par > 0 and turn >= stage.par:
+	elif stage.par > 0 and turn >= stage.par:
 		result = Result.OUT_OF_TURNS
 		events.append({"t": "out_of_turns"})
-
-## ターン切れのあと、目標ターン数を外して続ける（星はつかない）。ターン切れでなければ何もしない。
-func continue_past_par() -> bool:
-	if result != Result.OUT_OF_TURNS:
-		return false
-	result = Result.PLAYING
-	par_limit = false
-	events = []
-	return true
 
 ## 閉じた門の中にいるものは挟まれる（主人公はやられ、敵は倒れる）。
 func _check_gates() -> void:
