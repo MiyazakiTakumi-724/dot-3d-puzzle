@@ -17,6 +17,8 @@ var fullscreen := true
 var flags := {}
 ## 記憶のかけらを取ったステージ（id -> true）
 var shards := {}
+## キーの割り当て（2026-11-29、#195）
+var keys := KeyBinds.new()
 
 func load_file(path := PATH) -> void:
 	best = {}
@@ -38,12 +40,15 @@ func load_file(path := PATH) -> void:
 			flags[k] = true
 		for k in d.get("shards", []):
 			shards[k] = true
+		var kd = d.get("keys", {})
+		if kd is Dictionary:
+			keys.load_dict(kd)
 
 func save_file(path := PATH) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"best": best, "seen": seen.keys(), "sfx": sfx, "bgm": bgm, "fullscreen": fullscreen,
-			"flags": flags.keys(), "shards": shards.keys()}, "  "))
+			"flags": flags.keys(), "shards": shards.keys(), "keys": keys.to_dict()}, "  "))
 
 ## ステージに出てくるもののうち、まだ図鑑にないもの。
 func new_kinds(kinds: Array) -> Array:
@@ -75,10 +80,26 @@ func cleared(id: String) -> bool:
 func unlocked(ids: Array, i: int) -> bool:
 	return i == 0 or cleared(ids[i - 1])
 
-## 星の数（3：最短の手数、2：最短と目標の真ん中まで、1：目標ターン数以内）。
+## 星の数（3：最短の手数、2：最短と目標の真ん中まで、1：目標ターン数以内、0：目標を超えた。目標のない面は1つ）。
 static func stars(turns: int, best_turns: int, par: int) -> int:
 	if turns <= best_turns:
 		return 3
-	if turns <= best_turns + (par - best_turns) / 2:
+	if turns <= _mid(best_turns, par):
 		return 2
+	if par > 0 and turns > par:
+		return 0
 	return 1
+
+static func _mid(best_turns: int, par: int) -> int:
+	return best_turns + (par - best_turns) / 2
+
+## 今 turn ターン使っていて、まだ取れる一番多い星と、そのためのターン数（Vector2i(星, ターン)）。
+## クリアには少なくともあと1手いるので、turn がその線と同じならもう取れない。何も取れなければ (0, 0)（2026-11-29、#023）。
+static func star_goal(turn: int, best_turns: int, par: int) -> Vector2i:
+	if turn < best_turns:
+		return Vector2i(3, best_turns)
+	if turn < _mid(best_turns, par):
+		return Vector2i(2, _mid(best_turns, par))
+	if turn < par:
+		return Vector2i(1, par)
+	return Vector2i.ZERO

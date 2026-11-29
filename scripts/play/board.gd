@@ -5,6 +5,10 @@ extends Node2D
 
 signal changed  ## ターンが進んだ・戻した・やり直した（画面の文字を書き直す）
 signal finished(result: int)  ## クリア・やられた・ターン切れ（動きを見せ終わってから）
+## 歩けなかった（理由の短い言葉。#104）。理由は同じものを BLOCK_SAY 回まで
+signal blocked(reason: String)
+## ほめ言葉（1手で2体以上倒した。#095）
+signal praised(text: String)
 
 const OFFSET := Vector2i(1, 1)  ## 地図のまわりに1マスの島の外を足す（ふちの柱が断面になるように）
 const STEP_TIME := 0.17  ## 1歩の動きの時間（秒）
@@ -12,6 +16,15 @@ const SHOT_TIME := 0.3
 const MAX_H := 9
 const OUTLINE := Color(0.09, 0.07, 0.12)
 const HERO_BALL := "ball_1"
+## 当たった瞬間に動きを止める時間（秒。2026-11-29、桜井さんの原則 #003・#047。ターン制なので短く）
+const HIT_STOP := 0.07
+const HIT_STOP_BOSS := 0.12
+## 歩けないときに押し返される動き（秒・px）
+const BUMP_TIME := 0.16
+const BUMP_PX := 3.0
+## 同じ理由の言葉を出す回数（そのあとはコツンだけ）
+const BLOCK_SAY := 3
+static var _said := {}
 
 var camera: StackCamera
 var stage: StageData
@@ -64,6 +77,11 @@ var _pending_finish := -1
 var _dying := 0.0
 var _confetti: Array = []
 var _clear_t := -1.0
+## ヒットストップの残り（この間は動きを進めない）
+var _stop_t := 0.0
+## 歩けなかったときに押し返される動き（残りの時間と向き）
+var _bump_t := 0.0
+var _bump_dir := Vector2.ZERO
 
 func _ready() -> void:
 	_terrain_root = Node2D.new()
@@ -97,10 +115,21 @@ func restart() -> void:
 	_rebuild_all()
 	changed.emit()
 
+## ターン切れのあと、このまま続ける（星なし）。戻した局面でも目標で止めない。
+func continue_past_par() -> bool:
+	if not state.continue_past_par():
+		return false
+	for h in history:
+		h.par_limit = false
+	_dying = 0.0
+	changed.emit()
+	return true
+
 func undo() -> bool:
 	if history.is_empty():
 		return false
 	state = history.pop_back()
+	_stop_t = 0.0
 	_pending_finish = -1
 	_clear_confetti()
 	_rebuild_all()
@@ -129,6 +158,11 @@ static func world(c: Vector2i) -> Vector2:
 
 func center() -> Vector2:
 	return Vector2(stage.size + OFFSET * 2) * 8.0
+
+## 陸（島の外でないマス）の真ん中（2026-11-29、ViewFit。広い面は陸に合わせて見る）。
+func land_center() -> Vector2:
+	var r := ViewFit.land_rect(stage)
+	return (Vector2(r.position + OFFSET) + Vector2(r.size) * 0.5) * 16.0
 
 ## カメラが見ている向き（0 北 1 東 2 南 3 西）。
 func view() -> int:
@@ -481,6 +515,8 @@ func _place_actors(p: float) -> void:
 			hh = lerpf(seg["h0"], seg["h1"], _height_curve(q, seg["h0"], seg["h1"]))
 			hop = sin(q * PI) * seg["hop"]
 			break
+	if _bump_t > 0.0:
+		hp += _bump_dir * BUMP_PX * sin(_bump_t / BUMP_TIME * PI)
 	_set_actor(_hero, hp, hh, hop)
 	_hero.draw_bias = _layer_bias(hp, hh, 2)
 	_hero.turn = dir_turn(state.facing)
@@ -533,7 +569,7 @@ func _place_actors(p: float) -> void:
 			var d: Vector2i = mv[1] - mv[0]
 			if d != Vector2i.ZERO and PuzzleState.DIRS.has(d):
 				s.turn = dir_turn(PuzzleState.DIRS.find(d))
-		s.force_hidden = not e["alive"] and not (e.has("_dying") and p < 1.0)
+		s.force_hidden = not e["alive"] and not (e.has("_dying") and not e.has("_burst") and p < 1.0)
 
 ## 鉄球を置く。動いた鉄球は道すじをたどる（落とす・坂を転がる・磁石に引かれる・ボスにはね返る）。
 func _place_balls(p: float) -> void:
@@ -647,11 +683,29 @@ func try_action(action: String, dir: int) -> bool:
 		_hero.turn = dir_turn(state.facing)
 		if action != "move":
 			Sfx.play("miss")
+		else:
+			_bump(dir)
 		return false
 	history.append(before)
 	_start_anim(before)
 	changed.emit()
 	return true
+
+## 歩けない向きへ押した：コツンと押し返され、はじめの何回かは理由を出す（#104 ノーリアクションをなくす）。
+func _bump(dir: int) -> void:
+	_bump_t = BUMP_TIME
+	_bump_dir = Vector2(PuzzleState.DIRS[dir])
+	Sfx.play("block", null, -8.0)
+	var why := state.block_reason(dir)
+	if why != "" and int(_said.get(why, 0)) < BLOCK_SAY:
+		_said[why] = int(_said.get(why, 0)) + 1
+		blocked.emit(why)
+
+## 主人公の頭の上の、画面の文字の層での位置（理由の言葉を出す所）。
+func hero_hud_pos() -> Vector2:
+	if _hero == null:
+		return Vector2(160, 90)
+	return position + scale * (_hero.position + Vector2(0, -28))
 
 func face(dir: int) -> void:
 	if demo or busy() or state.result != PuzzleState.Result.PLAYING:
@@ -664,6 +718,17 @@ func drop_front() -> bool:
 
 func ladder_front() -> bool:
 	return try_action("ladder", state.facing)
+
+## パッドの X：はしご・縄・浮き足場から降りる、のうちできるもの（2026-11-29）。
+func special_front() -> bool:
+	if state.can_descend():
+		return descend()
+	if state.ladders_held > 0 and state.can_ladder(state.facing):
+		return ladder_front()
+	if state.ropes_held > 0 and state.can_rope(state.facing):
+		return try_action("rope", state.facing)
+	Sfx.play("miss")
+	return false
 
 ## 浮き足場から真下へ降りる（C）。
 func descend() -> bool:
@@ -911,8 +976,7 @@ func _play_sounds() -> void:
 			"ball_roll":
 				Sfx.play("roll")
 			"boss_hit":
-				Sfx.play("strike")
-				camera.shake(3.0)
+				pass  # 鉄球が当たった瞬間に（_burst）
 			"shell":
 				Sfx.play("block")
 			"boss_stun":
@@ -941,7 +1005,11 @@ func _play_sounds() -> void:
 func _process(delta: float) -> void:
 	if camera == null or state == null:
 		return
-	if _anim_t < 1.0:
+	if _bump_t > 0.0:
+		_bump_t = maxf(0.0, _bump_t - delta)
+	if _stop_t > 0.0:
+		_stop_t -= delta  # ヒットストップ：動きを止める（火花と倒れる敵は動く）
+	elif _anim_t < 1.0:
 		var before := _anim_t
 		_anim_t = minf(1.0, _anim_t + delta / _anim_dur)
 		if not _ball_paths.is_empty():
@@ -950,7 +1018,9 @@ func _process(delta: float) -> void:
 			if before < land and _anim_t >= land:
 				Sfx.play("ball_land")
 				camera.shake(1.5)
+				_burst(true)
 		if _anim_t >= 1.0:
+			_burst(false)
 			_finish_anim()
 	_place_actors(_anim_t)
 	for g in _ghosts:
@@ -962,9 +1032,56 @@ func _process(delta: float) -> void:
 	if demo and spin:
 		camera.angle = wrapf(camera.angle + delta * 0.25, -PI, PI)
 
+## 倒れた敵の最後（2026-11-29、#130 ヒットマーク・#095）：火花と、白く光って飛んで消える姿（DefeatFx）。
+## 鉄球で倒したときは鉄球が着いた瞬間（hit）に止めて、ほかの倒れ方（弾・門・箱）は動きの終わりに。
+## ボスに当てたときも、着いた瞬間に火花と止め。1手で2体以上倒したら「まとめて倒した！」。
+func _burst(hit: bool) -> void:
+	var kills := 0
+	var boss := false
+	for ev in state.events:
+		if ev["t"] == "boss_hit" and hit:
+			boss = true
+	for i in state.enemies.size():
+		var e: Dictionary = state.enemies[i]
+		if not e.has("_dying") or e.has("_burst"):
+			continue
+		e["_burst"] = true
+		kills += 1
+		var s: StackSprite = _enemy_sprites[i]
+		_spark(s, 1.3, Color("ffd23f"))
+		var fx := DefeatFx.new()
+		fx.setup_from(s, s.world_pos - world(state.hero), s.turn, hit)
+		fx.sort_map = s.sort_map
+		fx.sort_by_cell = true
+		_actors_root.add_child(fx)
+		s.force_hidden = true
+	if boss:
+		for i in state.enemies.size():
+			var e2: Dictionary = state.enemies[i]
+			if e2.get("boss", false) and e2["alive"]:
+				var bs: StackSprite = _enemy_sprites[i]
+				_spark(bs, 1.8, Color.WHITE)
+				bs.hit_shake(HIT_STOP_BOSS, 1.5)
+				bs.white_flash = 1.0
+				get_tree().create_timer(0.12).timeout.connect(func(): if is_instance_valid(bs): bs.white_flash = 0.0)
+		Sfx.play("strike")
+		camera.shake(3.0)
+	if hit and (kills > 0 or boss):
+		_stop_t = HIT_STOP_BOSS if boss or kills > 1 else HIT_STOP
+	if kills >= 2:
+		praised.emit("まとめて倒した！")
+
+func _spark(s: StackSprite, power: float, col: Color) -> void:
+	var sp := HitSpark.new()
+	sp.setup(camera, s.world_pos, s.base_height * StackSprite.LEVEL_PX + s.lift_px + 6.0, power, col)
+	sp.z_index = 4000
+	_actors_root.add_child(sp)
+
 func _finish_anim() -> void:
+	_stop_t = 0.0
 	for e in state.enemies:
 		e.erase("_dying")
+		e.erase("_burst")
 	_sync_terrain()
 	_sync_props()
 	_sync_crates()

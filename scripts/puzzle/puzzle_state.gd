@@ -68,6 +68,8 @@ var turn := 0
 var _hero_step := -1
 var result := Result.PLAYING
 var dead_reason := ""
+## 目標ターン数で止めるか。ターン切れのあと「このまま続ける」を選ぶと false（2026-11-29、桜井さんの原則 #211）
+var par_limit := true
 ## 直前のターンに起きたこと（描画と効果音に使う）
 var events: Array = []
 
@@ -200,6 +202,7 @@ func clone() -> PuzzleState:
 	p.turn = turn
 	p.result = result
 	p.dead_reason = dead_reason
+	p.par_limit = par_limit
 	p._plates = _plates
 	p._crystals = _crystals
 	p._gates = _gates
@@ -543,6 +546,35 @@ func _crate_push(dir: int) -> Dictionary:
 	if e >= 0 and height(to) == base:
 		return {}
 	return {"to": to, "fall": "ground", "crush": e}
+
+## dir へ歩けない理由（画面に出す短い言葉。2026-11-29、#104 ノーリアクションをなくす）。歩ければ ""。
+func block_reason(dir: int) -> String:
+	if can_move(dir) or result != Result.PLAYING:
+		return ""
+	var to: Vector2i = hero + DIRS[dir]
+	if height(to) < 0:
+		return "穴には入れない" if crumbled.has(to) else "島の外へは行けない"
+	if _slopes.has(to) and platform_height(to) < 0:
+		return "坂はすべって歩けない"
+	var o: String = stage.objects.get(to, "")
+	if o == "T":
+		return "木があって通れない"
+	if o == "R":
+		return "岩があって通れない"
+	if is_water(to):
+		return "水には入れない"
+	if _gates.has(to) and not gate_open(to):
+		return "門が閉じている"
+	if _crystals.has(to) or _mirrors.has(to) or _magnets.has(to):
+		return "通れない"
+	if crates.has(to):
+		return "箱が動かない"
+	var up := floor_height(to, 0) - hero_z()
+	if up > CLIMB:
+		return "%d段は登れない" % up
+	if -up > DROP:
+		return "%d段は高すぎて降りられない" % -up
+	return ""
 
 func can_move(dir: int, _view := -1) -> bool:
 	if result != Result.PLAYING:
@@ -959,9 +991,18 @@ func _end_turn() -> void:
 	if _cleared():
 		result = Result.CLEARED
 		events.append({"t": "clear"})
-	elif stage.par > 0 and turn >= stage.par:
+	elif par_limit and stage.par > 0 and turn >= stage.par:
 		result = Result.OUT_OF_TURNS
 		events.append({"t": "out_of_turns"})
+
+## ターン切れのあと、目標ターン数を外して続ける（星はつかない）。ターン切れでなければ何もしない。
+func continue_past_par() -> bool:
+	if result != Result.OUT_OF_TURNS:
+		return false
+	result = Result.PLAYING
+	par_limit = false
+	events = []
+	return true
 
 ## 閉じた門の中にいるものは挟まれる（主人公はやられ、敵は倒れる）。
 func _check_gates() -> void:

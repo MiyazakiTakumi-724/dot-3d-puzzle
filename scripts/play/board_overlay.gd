@@ -290,9 +290,14 @@ func _draw_archer_timer(st: PuzzleState, i: int) -> void:
 	var h := float(st.floor_height(e["cell"], e["layer"]))
 	var base := _pt(e["cell"], h + 4.2)
 	for k in n:
-		var p := base + Vector2((k - (n - 1) * 0.5) * 4.5, 0)
-		draw_circle(p, 2.0, Color(0.95, 0.92, 0.85, 0.95))
-		draw_circle(p, 1.4, Color(1.0, 0.2, 0.15) if k == r else Color(0.08, 0.07, 0.1))
+		var p := base + Vector2((k - (n - 1) * 0.5) * DOT_GAP, 0)
+		_timer_dot(p, Color(1.0, 0.2, 0.15) if k == r else Color(0.08, 0.07, 0.1), k == r)
+
+## 頭の上の丸を1つ。今のターンの丸（now）は大きくして、色が分かりにくい人にも形で分かるように（#212。2026-11-29）
+const DOT_GAP := 5.0
+func _timer_dot(p: Vector2, col: Color, now: bool) -> void:
+	draw_circle(p, 2.7 if now else 2.0, Color(0.95, 0.92, 0.85, 0.95))
+	draw_circle(p, 2.0 if now else 1.4, col)
 
 ## 甲虫：頭の上の丸。金色の丸がいまのターンに来ると殻が開いている（そのときに当てると倒せる）。
 ## 射手と同じく、左から順にターンが進む。開いている間は全部の丸が光る。
@@ -307,8 +312,7 @@ func _draw_shell_timer(st: PuzzleState, i: int) -> void:
 		base.y -= 6.0  # ハートの上
 	var open := st.beetle_open(i)
 	for k in n:
-		var p := base + Vector2((k - (n - 1) * 0.5) * 4.5, 0)
-		draw_circle(p, 2.0, Color(0.95, 0.92, 0.85, 0.95))
+		var p := base + Vector2((k - (n - 1) * 0.5) * DOT_GAP, 0)
 		var col := Color(0.08, 0.07, 0.1)
 		if open:
 			col = Color(1.0, 0.82, 0.2)
@@ -316,7 +320,7 @@ func _draw_shell_timer(st: PuzzleState, i: int) -> void:
 			col = Color(0.55, 0.85, 1.0)
 		elif k == 0:
 			col = Color(0.45, 0.35, 0.12)  # 開く番
-		draw_circle(p, 1.4, col)
+		_timer_dot(p, col, k == r)
 
 ## 影：主人公が東西南北のどれかへ歩いたら、影がどこへ行くか（行けない向きは×）。
 func _draw_shadow_plan(st: PuzzleState, i: int) -> void:

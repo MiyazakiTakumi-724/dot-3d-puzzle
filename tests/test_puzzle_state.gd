@@ -392,3 +392,35 @@ func test_gate_closing_on_enemy_kills_it():
 	p.move(E)
 	assert_false(p.gate_open(Vector2i(2, 1)), "弾が水晶に当たって門が閉じる")
 	assert_false(p.enemies[1]["alive"], "門に入ったスライムが挟まれる")
+
+## ターン切れのあと「このまま続ける」（2026-11-29、桜井さんの原則 #211）：目標を超えても続けられ、クリアできる
+func test_continue_after_out_of_turns():
+	var p := _state(["0000"], ["@..G"], [], {"par": 2})
+	p.move(E)
+	p.move(E)
+	assert_eq(p.result, PuzzleState.Result.OUT_OF_TURNS)
+	assert_true(p.continue_past_par())
+	assert_eq(p.result, PuzzleState.Result.PLAYING)
+	assert_false(p.par_limit)
+	p.move(E)
+	assert_eq(p.result, PuzzleState.Result.CLEARED, "目標を超えてもクリアになる")
+	assert_eq(p.turn, 3)
+	assert_false(p.clone().par_limit, "写しても続けたまま")
+
+func test_continue_only_after_out_of_turns():
+	var p := _state(["0000"], ["@..G"], [], {"par": 5})
+	assert_false(p.continue_past_par(), "遊んでいる間は何もしない")
+	assert_true(p.par_limit)
+
+## 進めないときの理由（2026-11-29、#104 ノーリアクションをなくす）
+func test_block_reason():
+	assert_eq(_state(["02"], ["@."]).block_reason(E), "2段は登れない")
+	assert_eq(_state(["03"], ["@."]).block_reason(E), "3段は登れない")
+	assert_eq(_state(["40"], ["@."]).block_reason(E), "4段は高すぎて降りられない")
+	assert_eq(_state(["00"], ["@T"]).block_reason(E), "木があって通れない")
+	assert_eq(_state(["00"], ["@R"]).block_reason(E), "岩があって通れない")
+	assert_eq(_state(["00"], ["@~"]).block_reason(E), "水には入れない")
+	assert_eq(_state(["0"], ["@"]).block_reason(E), "島の外へは行けない")
+	assert_eq(_state(["00"], ["@."], [{"type": "slope", "cells": [[1, 0]], "dir": "E"}]).block_reason(E), "坂はすべって歩けない")
+	assert_eq(_state(["00"], ["@."], [{"type": "gate", "cell": [1, 0], "channel": "a"}]).block_reason(E), "門が閉じている")
+	assert_eq(_state(["01"], ["@."]).block_reason(E), "", "歩ければ空")

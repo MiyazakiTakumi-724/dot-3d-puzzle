@@ -79,6 +79,13 @@ static func next_id(id: String) -> String:
 	var i := ids.find(id)
 	return ids[i + 1] if i >= 0 and i + 1 < ids.size() else ""
 
+## はじめの画面の「つづき」で入る面：まだクリアしていない一番先の本編の面。全部クリアしていれば最後の面（2026-11-29）。
+static func continue_id(progress: Progress) -> String:
+	for id in main_ids():
+		if not progress.cleared(id):
+			return id
+	return last_id()
+
 ## 画面に出すステージの番号（"3"・"裏1-2" など）。
 static func label(id: String) -> String:
 	if is_hidden(id):

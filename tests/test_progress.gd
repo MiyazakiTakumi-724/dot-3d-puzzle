@@ -47,3 +47,25 @@ func test_seen_things_and_settings_are_saved():
 	assert_eq(q.sfx, 1)
 	assert_true(q.fullscreen)
 	DirAccess.remove_absolute("user://test_progress2.json")
+
+## 目標を超えてクリアしたら星なし（2026-11-29、ターン切れのあと続けたとき）
+func test_no_star_over_par():
+	assert_eq(Progress.stars(14, 10, 13), 0)
+	assert_eq(Progress.stars(14, 10, 0), 1, "目標のない面（カスタムのためし）は1つ")
+
+## 次の星の線（2026-11-29、#023 目の前に吊るす）：今のターンから、まだ取れる一番多い星と、そのターン数
+func test_star_goal():
+	assert_eq(Progress.star_goal(0, 10, 15), Vector2i(3, 10))
+	assert_eq(Progress.star_goal(9, 10, 15), Vector2i(3, 10))
+	assert_eq(Progress.star_goal(10, 10, 15), Vector2i(2, 12), "10ターン使ってまだなら、次の一歩で11")
+	assert_eq(Progress.star_goal(12, 10, 15), Vector2i(1, 15))
+	assert_eq(Progress.star_goal(15, 10, 15), Vector2i(0, 0))
+
+## キーの割り当ても記録と一緒に保存する
+func test_keys_saved_with_progress():
+	var p := Progress.new()
+	p.keys.assign("undo", 0, KEY_U)
+	p.save_file("user://test_progress_keys.json")
+	var q := Progress.new()
+	q.load_file("user://test_progress_keys.json")
+	assert_eq(q.keys.key_at("undo", 0), KEY_U)

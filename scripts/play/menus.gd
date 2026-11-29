@@ -2,6 +2,9 @@ class_name PuzzleMenus
 extends CanvasLayer
 ## はじめの画面（2026-11-27）：スタート（ステージを選ぶ）・カスタム（準備中）・図鑑・設定。後ろでは箱庭がゆっくり回る。
 ## main.gd が open() でページを開き、ステージを選ぶと stage_chosen が来る。
+## 2026-11-29（桜井さんの原則でのレビュー）：はじめての「はじめる」はそのまま1面へ（#017・#233）、遊んだことがあれば「つづき」（#073）。
+## ボタンは矢印と Enter・パッドでも選べる（_focus_page、#104・#238）。はじめの画面のボタンには下に1行の説明（#227）。
+## 設定から「キーの割り当て」（keys のページ、#195）。
 
 signal stage_chosen(index: int)
 signal settings_changed
@@ -10,7 +13,7 @@ signal custom_edit(id: String)
 
 const GOLD := Color("ffd23f")
 const DIM := Color(0.8, 0.83, 0.9)
-const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "settings", "ending"]
+const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "settings", "keys", "ending"]
 ## 終わりの言葉の1行が出る間（秒）
 const ENDING_STEP := 4.0
 ## 基本ルールの説明（初めてスタートを押したときと、ステージを選ぶ画面のボタンから）
@@ -62,6 +65,17 @@ var _ending_text: Label
 var _ending_done: Button
 var _ending_more: Label
 var _ending_t := 0.0
+## はじめの画面：はじめる・つづき（遊んだことがあるかで出し分ける）と、カーソルを重ねたボタンの説明
+var _start_button: Button
+var _continue_button: Button
+var _title_help: Label
+## キーの割り当て：欄のボタン（動作 → [欄, 欄]）、キーを待っている欄、パッドの一覧を出しているか
+var _key_buttons := {}
+var _wait_action := ""
+var _wait_slot := -1
+var _key_note: Label
+var _pad_list: Label
+var _pad_shown := false
 
 func _ready() -> void:
 	layer = 3
@@ -81,6 +95,7 @@ func _ready() -> void:
 	_build_custom()
 	_build_codex()
 	_build_settings()
+	_build_keys()
 	_build_ending()
 
 func _page(page_id: String) -> Control:
@@ -123,11 +138,34 @@ func _back_button(parent: Control) -> void:
 
 func _build_title() -> void:
 	var p := _page("title")
-	_text(p, Vector2(0, 34), 320, "灯りの瞳　箱庭外伝", true, GOLD)
-	_button(p, "スタート", Vector2(120, 66), 80, func(): open("stages" if progress.flags.has("rules") else "rules"))
-	_button(p, "カスタム", Vector2(120, 86), 80, func(): open("custom"))
-	_button(p, "図鑑", Vector2(120, 106), 80, func(): open("codex"))
-	_button(p, "設定", Vector2(120, 126), 80, func(): open("settings"))
+	_text(p, Vector2(0, 30), 320, "灯りの瞳　箱庭外伝", true, GOLD)
+	# はじめて：そのまま1面へ（基本ルールはステージを選ぶ画面のボタンから）。遊んだことがあれば：つづきの面へ
+	_start_button = _button(p, "はじめる", Vector2(110, 56), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	_continue_button = _button(p, "つづき", Vector2(110, 56), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	var pick := _button(p, "ステージを選ぶ", Vector2(110, 75), 100, func(): open("stages"))
+	var custom := _button(p, "カスタム", Vector2(110, 94), 100, func(): open("custom"))
+	var codex := _button(p, "図鑑", Vector2(110, 113), 100, func(): open("codex"))
+	var settings := _button(p, "設定", Vector2(110, 132), 100, func(): open("settings"))
+	_title_help = _text(p, Vector2(0, 156), 320, "", false, DIM)
+	_help_on(_start_button, "1面から遊ぶ")
+	_help_on(_continue_button, "まだクリアしていない、一番先の面から遊ぶ")
+	_help_on(pick, "地方と面を選んで遊ぶ。星と記憶のかけらもここで見られる")
+	_help_on(custom, "自分で箱庭を作って遊ぶ")
+	_help_on(codex, "これまでに出会った敵・ギミック・地形・道具を見る")
+	_help_on(settings, "音の大きさ・全画面・キーの割り当て")
+
+## ボタンにカーソルを重ねるか、キーで選ぶと、下に説明を出す（#227 メニューにヘルプを）。
+func _help_on(b: Button, text: String) -> void:
+	b.mouse_entered.connect(func(): _title_help.text = text)
+	b.focus_entered.connect(func(): _title_help.text = text)
+
+func _refresh_title() -> void:
+	var played := not progress.best.is_empty()
+	_start_button.visible = not played
+	_continue_button.visible = played
+	var id := Regions.continue_id(progress)
+	_continue_button.text = "つづき（%s面）" % Regions.label(id)
+	_title_help.text = ""
 
 # ---- 終わりの言葉（最後のぬしを倒したあと。【提案】） ----
 
@@ -168,6 +206,11 @@ func _ending_lines() -> int:
 	return int(_ending_t / ENDING_STEP) + 1
 
 func _input(event: InputEvent) -> void:
+	# キーの割り当て：欄を選んだあと、次に押したキーを入れる
+	if visible and page == "keys" and _wait_action != "" and event is InputEventKey and event.pressed and not event.echo:
+		press_key(event.physical_keycode)
+		get_viewport().set_input_as_handled()
+		return
 	if visible and page == "ending" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if _ending_lines() < Memories.ENDING.size():
 			_ending_t = _ending_lines() * ENDING_STEP
@@ -237,8 +280,12 @@ func _stage_button(id: String, w: float) -> Button:
 	var boss := s.kinds().any(func(k): return k.begins_with("boss_"))
 	if boss and not b.disabled:
 		b.modulate = Color(1.0, 0.8, 0.75)
-	b.mouse_entered.connect(func(): _info.text = "ステージ %s　%s（%d×%d）\n目標 %dターン%s" % [label, s.name, s.size.x, s.size.y, s.par,
-		"　記憶のかけら ◆" if progress.shards.has(id) else ""])
+	var tell := func(): _info.text = "ステージ %s　%s（%d×%d）\n目標 %dターン%s" % [label, s.name, s.size.x, s.size.y, s.par,
+		"　記憶のかけら ◆" if progress.shards.has(id) else ""]
+	b.mouse_entered.connect(tell)
+	b.focus_entered.connect(tell)
+	if id == Regions.continue_id(progress):
+		b.set_meta("focus_first", true)
 	b.pressed.connect(func(): Sfx.play("ui_click"); stage_chosen.emit(i))
 	return b
 
@@ -275,6 +322,7 @@ func _refresh_stages() -> void:
 		_hidden_row.add_child(b)
 	_region_info.text = "地方%d　%s　　★ %d / 30　　記憶のかけら ◆ %d / 10" % [region + 1, reg["name"], total, shards]
 	_info.text = ""
+	_focus_page.call_deferred()
 
 # ---- 図鑑 ----
 
@@ -552,9 +600,119 @@ func _build_settings() -> void:
 	_full_button = _button(p, "", Vector2(120, 96), 64, func(): progress.fullscreen = not progress.fullscreen; _apply_settings())
 	# Godot エディタの「ゲーム」タブの中で動いているときは、全画面にできない
 	_full_note = _text(p, Vector2(0, 111), 320, "Godot エディタの中で動いているので、全画面にはできない", false, Color("ff9f7a"))
-	var note := _text(p, Vector2(0, 128), 320, "カメラは右ドラッグで回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
+	_text(p, Vector2(40, 120), 70, "操作", false, DIM)
+	_button(p, "キーの割り当て", Vector2(120, 118), 90, func(): open("keys"))
+	var note := _text(p, Vector2(0, 138), 320, "カメラは右ドラッグ（パッドは LB・RB）で回す。\n操作の説明は、遊んでいる画面で E を押すと出る。", false, DIM)
 	note.size = Vector2(320, 26)
 	_back_button(p)
+
+# ---- キーの割り当て（2026-11-29、#195 ボタン設定） ----
+
+const KEY_ROWS := 8
+const KEY_Y := 24.0
+const KEY_ROW_H := 14.0
+const KEY_COL_W := 152.0
+const KEY_NAME_W := 76.0
+const KEY_SLOT_W := 35.0
+const PAD_LINES := [
+	"十字キー・左スティック　歩く（LT を押しながらで向きだけ）",
+	"A　鉄球を落とす　B　1手戻す　Back　やり直す",
+	"X　はしご・縄・浮き足場から降りる（できるもの）",
+	"Y　全員の動き　LB・RB　カメラを回す　RT　近く／全体",
+	"右スティックを押す　ポイント　左スティックを押す　ヒント",
+	"Start　ステージを選ぶ画面へ　メニューは十字キーと A・B",
+]
+
+func _build_keys() -> void:
+	var p := _page("keys")
+	_text(p, Vector2(0, 6), 320, "キーの割り当て", true, GOLD)
+	var ids := KeyBinds.ids()
+	for n in ids.size():
+		var a: String = ids[n]
+		var col := n / KEY_ROWS
+		var row := n % KEY_ROWS
+		var x := 8.0 + col * KEY_COL_W
+		var y := KEY_Y + row * KEY_ROW_H
+		var name_l := UiText.label()
+		name_l.text = KeyBinds.title(a)
+		name_l.position = Vector2(x, y + 1)
+		name_l.size = Vector2(KEY_NAME_W, 12)
+		name_l.clip_text = true
+		name_l.modulate = DIM
+		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.add_child(name_l)
+		var slots: Array = []
+		for k in KeyBinds.SLOTS:
+			var b := _button(p, "", Vector2(x + KEY_NAME_W + k * (KEY_SLOT_W + 2), y), KEY_SLOT_W, func(): wait_key(a, k))
+			slots.append(b)
+		_key_buttons[a] = slots
+	_key_note = _text(p, Vector2(0, 138), 320, "", false, DIM)
+	_pad_list = UiText.label()
+	_pad_list.position = Vector2(14, 26)
+	_pad_list.size = Vector2(292, 110)
+	_pad_list.custom_minimum_size = Vector2(292, 0)
+	_pad_list.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_pad_list.text = "\n".join(PAD_LINES)
+	_pad_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pad_list.visible = false
+	p.add_child(_pad_list)
+	_button(p, "もどる（Esc）", Vector2(6, 162), 70, func(): open("settings"))
+	_button(p, "パッド", Vector2(166, 162), 60, func(): _pad_shown = not _pad_shown; _refresh_keys())
+	_button(p, "はじめに戻す", Vector2(230, 162), 84, func(): reset_keys())
+
+func _refresh_keys() -> void:
+	for a in _key_buttons:
+		for k in KeyBinds.SLOTS:
+			var b: Button = _key_buttons[a][k]
+			b.visible = not _pad_shown
+			var waiting: bool = a == _wait_action and k == _wait_slot
+			b.text = "？" if waiting else KeyBinds.key_name(progress.keys.key_at(a, k))
+			b.modulate = GOLD if waiting else Color.WHITE
+	for c in _pages["keys"].get_children():
+		if c is Label and c != _key_note and c != _pad_list and c.position.y >= KEY_Y and c.position.y < KEY_Y + KEY_ROWS * KEY_ROW_H:
+			c.visible = not _pad_shown
+	_pad_list.visible = _pad_shown
+	if _pad_shown:
+		_key_note.text = "ゲームパッドのボタン（変えられない）"
+	elif _wait_action != "":
+		_key_note.text = "「%s」のキーを押す（Esc やめる・Delete 外す）" % KeyBinds.title(_wait_action)
+	else:
+		_key_note.text = "欄を選んで（クリックか Enter）、新しいキーを押す。\n同じキーなら入れかわる。Esc・Enter・F11・Shift は変えない"
+	_key_note.size = Vector2(320, 24)
+
+## action の slot 番目の欄で、次に押すキーを待つ。
+func wait_key(action: String, slot: int) -> void:
+	_wait_action = action
+	_wait_slot = slot
+	_refresh_keys()
+
+func waiting_key() -> bool:
+	return _wait_action != ""
+
+## 待っている欄にキーを入れる（Esc やめる・Delete 外す）。入れられなければ音だけ。
+func press_key(key: int) -> void:
+	if _wait_action == "":
+		return
+	if key == KEY_ESCAPE:
+		Sfx.play("ui_close")
+	elif key == KEY_DELETE:
+		if not progress.keys.clear(_wait_action, _wait_slot):
+			Sfx.play("miss")
+	elif progress.keys.assign(_wait_action, _wait_slot, key):
+		Sfx.play("ui_click")
+	else:
+		Sfx.play("miss")
+	_wait_action = ""
+	_wait_slot = -1
+	progress.keys.apply()
+	settings_changed.emit()
+	_refresh_keys()
+
+func reset_keys() -> void:
+	progress.keys.reset()
+	progress.keys.apply()
+	settings_changed.emit()
+	_refresh_keys()
 
 func _refresh_settings() -> void:
 	for i in _sfx_buttons.size():
@@ -590,8 +748,45 @@ func open(page_id: String) -> void:
 			_refresh_codex()
 		"settings":
 			_refresh_settings()
+		"keys":
+			_wait_action = ""
+			_refresh_keys()
+		"title":
+			_refresh_title()
 		"ending":
 			_refresh_ending()
+	_focus_page.call_deferred()
+
+## 開いているページで、矢印と Enter（パッドの十字と A）で選べるようにする。押せないボタンは飛ばす。
+## はじめに選ぶのは、印（focus_first）のあるボタンか、一番上のボタン（もどるのボタンは後回し）。
+func _focus_page() -> void:
+	if not visible or not _pages.has(page):
+		return
+	var list: Array = []
+	_collect_buttons(_pages[page], list)
+	var owner_ := get_viewport().gui_get_focus_owner()
+	var first: Button = null
+	var marked: Button = null
+	for b: Button in list:
+		if b.disabled or not b.is_visible_in_tree():
+			b.focus_mode = Control.FOCUS_NONE
+			continue
+		PuzzleHud.focusable(b)
+		if b.has_meta("focus_first"):
+			marked = b
+		if first == null and not b.text.begins_with("もどる"):
+			first = b
+	if owner_ != null and owner_ is Button and list.has(owner_) and owner_.is_visible_in_tree():
+		return
+	var pick := marked if marked != null else first
+	if pick != null:
+		pick.grab_focus()
+
+func _collect_buttons(node: Node, out: Array) -> void:
+	for c in node.get_children():
+		if c is Button:
+			out.append(c)
+		_collect_buttons(c, out)
 
 ## 今のページを書き直す（設定が外から変わったとき）。
 func refresh() -> void:
@@ -605,7 +800,7 @@ func close() -> void:
 func back() -> bool:
 	if page == "title":
 		return false
-	open("stages" if page == "memories" else "title")
+	open({"memories": "stages", "keys": "settings"}.get(page, "title"))
 	return true
 
 func _process(delta: float) -> void:

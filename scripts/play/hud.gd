@@ -3,12 +3,16 @@ extends CanvasLayer
 ## 遊んでいる間の画面の文字：ステージの名前・目標・ターン数・持ち物・操作、クリアとやられたときの窓。
 ## 画面の中央の窓（2026-11-27）：ポイント（Z でいつでも。新しいギミックが出たステージでは初めに出す）と、
 ## ヒント（同じステージで2回続けて失敗したときだけ、ヒントのボタンが出る）、操作の説明（E でいつでも）。
+## 2026-11-29（桜井さんの原則でのレビュー）：ヒントとお手本は StuckHelp が決めたときに出す。ポイントとヒントは画面の下の帯にして箱庭を隠さない。
+## 右上の3行目は、次の星の線（Progress.star_goal）。クリアの星は1つずつ出る。窓のボタンはキーとパッドでも選べる（focusable）。
 
 signal next_pressed
 signal retry_pressed
 signal undo_pressed
 signal menu_pressed
 signal hint_pressed
+signal demo_pressed
+signal continue_pressed
 
 const PANEL_BG := Color(0.07, 0.08, 0.13, 0.92)
 const PANEL_EDGE := Color(0.55, 0.6, 0.75)
@@ -30,6 +34,22 @@ var _points := ""
 var _hint_text := ""
 var _hint_ready := false
 var _hint_button: Button
+var _demo_button: Button
+var _demo_ready := false
+var _help_row: HBoxContainer
+## お手本を見せている間の帯
+var _demo_label: Label
+## ほめ言葉（「まとめて倒した！」など）
+var _praise: Label
+var _praise_t := -1.0
+## 歩けない理由（主人公の頭の上）
+var _say: Label
+var _say_t := -1.0
+var _say_pos := Vector2.ZERO
+## クリアの窓の星：出す数（1つずつ出す）と、「最短！」の印
+var _star_count := 0
+var _stars_shown := 0
+var _best_stamp: Label
 var _back_button: Button
 var _help: Label
 var _panel: PanelContainer
@@ -38,7 +58,7 @@ var _panel_stars: Label
 var _panel_text: Label
 ## クリアの窓に出す、瞳の記憶（新しく記憶のかけらを持ち帰ったとき）
 var _panel_memory: Label
-var _panel_buttons: HBoxContainer
+var _panel_buttons: HFlowContainer
 var _panel_t := 0.0
 
 func _ready() -> void:
@@ -49,25 +69,50 @@ func _ready() -> void:
 	add_child(root)
 	_title = _label(root, Vector2(6, 4), true)
 	_goal = _label(root, Vector2(6, 19))
-	_items = _label(root, Vector2(164, 31))
+	_items = _label(root, Vector2(164, 43))
 	_items.size = Vector2(150, 12)
 	_items.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_items.modulate = GOLD
 	_turns = _label(root, Vector2(214, 4), true)
 	_turns.size = Vector2(100, 14)
 	_turns.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_best = _label(root, Vector2(214, 19))
-	_best.size = Vector2(100, 12)
+	# 星の線は目標の行と重ならないよう、ターン数の2つ下の行（目標の文が長い面がある）
+	_best = _label(root, Vector2(150, 31))
+	_best.size = Vector2(164, 12)
 	_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_best.modulate = DIM
+	# ヒントとお手本のボタン（詰まったときだけ。StuckHelp）
+	_help_row = HBoxContainer.new()
+	_help_row.add_theme_constant_override("separation", 3)
+	_help_row.position = Vector2(6, 33)
+	root.add_child(_help_row)
 	_hint_button = Button.new()
 	_hint_button.text = "ヒント（H）"
 	UiText.style_button(_hint_button)
 	_hint_button.focus_mode = Control.FOCUS_NONE
-	_hint_button.position = Vector2(6, 33)
 	_hint_button.visible = false
 	_hint_button.pressed.connect(func(): Sfx.play("ui_click"); hint_pressed.emit())
-	root.add_child(_hint_button)
+	_help_row.add_child(_hint_button)
+	_demo_button = Button.new()
+	_demo_button.text = "お手本を見る"
+	UiText.style_button(_demo_button)
+	_demo_button.focus_mode = Control.FOCUS_NONE
+	_demo_button.visible = false
+	_demo_button.pressed.connect(func(): Sfx.play("ui_click"); demo_pressed.emit())
+	_help_row.add_child(_demo_button)
+	_demo_label = _label(root, Vector2(0, 150))
+	_demo_label.size = Vector2(320, 12)
+	_demo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_demo_label.modulate = GOLD
+	_demo_label.visible = false
+	_praise = _label(root, Vector2(0, 46), true)
+	_praise.size = Vector2(320, 14)
+	_praise.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_praise.modulate = GOLD
+	_praise.visible = false
+	_say = _label(root, Vector2.ZERO)
+	_say.modulate = Color(1, 0.9, 0.75)
+	_say.visible = false
 	# ためしている間だけ：作る画面へ戻るボタン（Esc と同じ）
 	_back_button = Button.new()
 	UiText.style_button(_back_button)
@@ -139,6 +184,13 @@ func _build_panel(root: Control) -> void:
 	_panel_stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_panel_stars.modulate = GOLD
 	v.add_child(_panel_stars)
+	# 「最短！」の印（星のあとに、少し傾けて押す）
+	_best_stamp = UiText.label(true)
+	_best_stamp.text = "最短！"
+	_best_stamp.modulate = Color(1, 0.55, 0.35)
+	_best_stamp.rotation = -0.2
+	_best_stamp.visible = false
+	_best_stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel_text = UiText.label()
 	_panel_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_panel_text)
@@ -149,12 +201,16 @@ func _build_panel(root: Control) -> void:
 	_panel_memory.modulate = Color(0.75, 0.9, 1.0)
 	_panel_memory.visible = false
 	v.add_child(_panel_memory)
-	_panel_buttons = HBoxContainer.new()
-	_panel_buttons.add_theme_constant_override("separation", 4)
-	_panel_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	# ボタンが多いとき（ターン切れ）は2行に折り返す
+	_panel_buttons = HFlowContainer.new()
+	_panel_buttons.add_theme_constant_override("h_separation", 4)
+	_panel_buttons.add_theme_constant_override("v_separation", 3)
+	_panel_buttons.alignment = FlowContainer.ALIGNMENT_CENTER
+	_panel_buttons.custom_minimum_size = Vector2(250, 0)
 	v.add_child(_panel_buttons)
 	_panel.visible = false
 	root.add_child(_panel)
+	root.add_child(_best_stamp)
 
 ## ステージのはじめ。show_points なら、ポイントの窓を出す（新しいものが出るステージ）。
 ## 窓の「選ぶ画面へ」のボタンの名前（カスタムでは一覧へ・作る画面へ）
@@ -172,36 +228,85 @@ func show_stage(number: String, s: StageData, show_points: bool) -> void:
 	if show_points and _points != "":
 		show_info("points")
 
-## 操作の説明（E で出す窓）。そのステージで使う操作だけ足す。
+## 操作の説明（E で出す窓）。そのステージで使う操作だけ足す。キーは割り当て（KeyBinds）の名前。
 static func help_text(s: StageData) -> String:
 	var kinds := s.kinds()
-	var lines := ["WASD・矢印　1マス歩く（1ターン）",
+	var k := func(a: String) -> String: return KeyBinds.label(a)
+	var lines := ["%s%s%s%s・矢印　1マス歩く（1ターン）" % [k.call("move_up"), k.call("move_left"), k.call("move_down"), k.call("move_right")],
 		"Shift＋方向　向きだけ変える（ターンを使わない）",
-		"Space・となりをクリック　鉄球を落とす"]
+		"%s・となりをクリック　鉄球を落とす" % k.call("drop")]
 	if kinds.has("platform"):
-		lines.append("C　浮き足場から真下へ降りる")
+		lines.append("%s　浮き足場から真下へ降りる" % k.call("descend"))
 	if kinds.has("ladder"):
-		lines.append("F　はしごを掛ける")
+		lines.append("%s　はしごを掛ける" % k.call("ladder"))
 	if kinds.has("rope"):
-		lines.append("G　縄で2マス先へ渡る")
-	lines.append("右クリック・ダブルクリック　敵と仕掛けの動き（Tab で全部）")
+		lines.append("%s　縄で2マス先へ渡る" % k.call("rope"))
+	lines.append("右クリック・ダブルクリック　敵と仕掛けの動き（%s で全部）" % k.call("routes"))
 	lines.append("右ドラッグ　回す　ホイール長押し　自由に見る")
-	lines.append("V・ホイール　近く／全体")
-	lines.append("X　1手戻す　R　やり直す　Z　ポイント")
+	lines.append("%s・ホイール　近く／全体" % k.call("view"))
+	lines.append("%s　1手戻す　%s　やり直す　%s　ポイント" % [k.call("undo"), k.call("retry"), k.call("points")])
+	lines.append("キーは設定で変えられる。ゲームパッドでも遊べる")
 	return "\n".join(lines)
 
-## ヒントを出せるようにする（2回続けて失敗したとき）。ヒントのないステージでは出さない。
 ## 左下の戻るボタン（"" で隠す）。ためしている間に「作る画面へ（Esc）」を出す。
 func set_back(label: String) -> void:
 	_back_button.text = label
 	_back_button.visible = label != ""
 
-func set_hint_ready(on: bool) -> void:
+## 詰まったときのボタンを出す（StuckHelp）。ヒントはヒントの言葉がある面だけ、お手本は手順がある面だけ（demo）。
+func set_hint_ready(on: bool, demo := false) -> void:
 	_hint_ready = on and _hint_text != ""
+	_demo_ready = on and demo
 	_hint_button.visible = _hint_ready
+	_demo_button.visible = _demo_ready
 
 func hint_ready() -> bool:
 	return _hint_ready
+
+func demo_ready() -> bool:
+	return _demo_ready
+
+## お手本を見せている間の帯（i 手目 / n 手）。n が 0 なら隠す。
+func show_demo(i: int, n: int) -> void:
+	_demo_label.visible = n > 0
+	_help_row.visible = n <= 0
+	_demo_label.text = "お手本　%d / %d　　何かキーかクリックで止める" % [i, n]
+
+## お手本が終わった窓：やってみる（はじめから）か、もう一度見るか。
+func show_demo_end() -> void:
+	_panel_memory.visible = false
+	_panel_title.text = "お手本おわり"
+	_panel_title.modulate = GOLD
+	_panel_stars.text = ""
+	_panel_text.text = "こんどは自分でやってみよう"
+	_set_buttons([["やってみる（Enter）", retry_pressed], ["もう一度見る", demo_pressed], ["選ぶ画面（Esc）", menu_pressed]])
+	_open_panel()
+
+## 主人公の頭の上に、歩けない理由を少しの間出す（#104）。pos は画面の文字の層での位置。
+func say(text: String, pos: Vector2) -> void:
+	_say.text = text
+	_say.visible = true
+	_say.reset_size()
+	_say_t = 0.0
+	move_say(pos)
+
+func saying() -> bool:
+	return _say_t >= 0.0
+
+## 理由の言葉の位置（主人公の頭の上）。カメラが動いてもついていく。
+func move_say(pos: Vector2) -> void:
+	var w := _say.get_combined_minimum_size().x
+	_say_pos = pos - Vector2(w * 0.5, 0)
+	# 画面の外や上の文字に重ならないように（主人公が画面の上の方にいるときは足元の下に出す）
+	if _say_pos.y < 46.0:
+		_say_pos.y += 40.0
+	_say_pos.x = clampf(_say_pos.x, 4.0, 316.0 - w)
+
+## ほめ言葉を画面の上の方に少しの間出す（「まとめて倒した！」など。#095）。
+func praise(text: String) -> void:
+	_praise.text = text
+	_praise.visible = true
+	_praise_t = 0.0
 
 ## 中央の窓：kind は "points"（ポイント）か "hint"（ヒント）。同じものをもう一度出すと閉じる。
 func toggle_info(kind: String) -> void:
@@ -217,12 +322,18 @@ func show_info(kind: String) -> void:
 	_info_kind = kind
 	_info_title.text = {"points": "ポイント", "hint": "ヒント", "controls": "操作"}[kind]
 	_info_text.text = text
-	_info_text.custom_minimum_size = Vector2(270 if kind == "controls" else 230, 0)
-	_info_foot.text = {"points": "Z で閉じる", "hint": "H で閉じる", "controls": "E で閉じる"}[kind]
+	# ポイントとヒントは画面の下の帯（箱庭を隠さない。2026-11-29、#017・#085）。操作の説明は真ん中
+	_info_text.custom_minimum_size = Vector2(270 if kind == "controls" else 296, 0)
+	var close_key: String = {"points": "points", "hint": "hint", "controls": "controls"}[kind]
+	_info_foot.text = "%s で閉じる（歩くと消える）" % KeyBinds.label(close_key) if kind != "controls" else "%s で閉じる" % KeyBinds.label(close_key)
+	_info_title.visible = kind != "points"
 	_info_box.visible = true
 	_info_box.reset_size()
 	_info_box.size = _info_box.get_combined_minimum_size()
-	_info_box.position = ((Vector2(320, 180) - _info_box.size) * 0.5).round()
+	if kind == "controls":
+		_info_box.position = ((Vector2(320, 180) - _info_box.size) * 0.5).round()
+	else:
+		_info_box.position = Vector2(round((320 - _info_box.size.x) * 0.5), 164 - _info_box.size.y)
 	Sfx.play("ui_open")
 
 func hide_info() -> void:
@@ -241,8 +352,9 @@ func update_state(st: PuzzleState) -> void:
 	_goal.text = "目標：" + "・".join(goals)
 	var left := st.stage.par - st.turn
 	_turns.text = "ターン %d / %d" % [st.turn, st.stage.par]
-	_turns.modulate = Color(1, 0.45, 0.4) if left <= 2 else Color.WHITE
-	_best.text = "のこり %d" % maxi(0, left)
+	_turns.modulate = Color(1, 0.45, 0.4) if left <= 2 and st.par_limit else Color.WHITE
+	_best.text = star_line(st)
+	_best.modulate = GOLD if st.stage.best > 0 and Progress.star_goal(st.turn, st.stage.best, st.stage.par).x > 0 else DIM
 	var items := PackedStringArray()
 	if st.balls_held > 1:
 		items.append("鉄球 ×%d" % st.balls_held)
@@ -257,13 +369,31 @@ func update_state(st: PuzzleState) -> void:
 		items.append("はしご ×%d（F で掛ける）" % st.ladders_held)
 	_items.text = "\n".join(items)
 
+## 右上の3行目：次の星の線（#023 目の前に吊るす）。最短の分からない面（ためし）は残りのターン数。
+static func star_line(st: PuzzleState) -> String:
+	if st.result == PuzzleState.Result.CLEARED:
+		return ""
+	if not st.par_limit and st.turn >= st.stage.par:
+		return "目標を超えた（星なし）"
+	if st.stage.best <= 0:
+		return "のこり %d" % maxi(0, st.stage.par - st.turn)
+	var g := Progress.star_goal(st.turn, st.stage.best, st.stage.par)
+	if g.x <= 0:
+		return "のこり 0"
+	return "%sは %dターンまで" % ["★".repeat(g.x), g.y]
+
 ## memory：下に足す言葉（新しく持ち帰った記憶のかけらの記憶など。なければ ""）。
 func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool, memory := "", next_text := "次のステージへ") -> void:
 	_panel_title.text = "クリア！"
 	_panel_title.modulate = GOLD
-	_panel_stars.text = "★".repeat(stars) + "☆".repeat(3 - stars)
+	# 星は窓が出てから1つずつ（_process）。はじめは空の星だけ
+	_star_count = stars
+	_stars_shown = 0
+	_panel_stars.text = "☆☆☆"
 	var lines := ["%dターン（目標 %d）" % [turns, s.par]]
-	if turns <= s.best:
+	if s.par > 0 and turns > s.par:
+		lines.append("目標を超えてクリア（星なし）。次は目標の中で！")
+	elif turns <= s.best:
 		lines.append("最短の手数でクリア！")
 	else:
 		lines.append("最短は %dターン" % s.best)
@@ -273,8 +403,10 @@ func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next
 	_panel_memory.visible = memory != ""
 	_panel_memory.text = memory
 	_set_buttons([[next_text + "（Enter）", next_pressed] if has_next else [menu_label + "（Enter）", menu_pressed],
-		["もう一度（R）", retry_pressed]])
+		["もう一度（%s）" % KeyBinds.label("retry"), retry_pressed]])
 	_open_panel()
+	_best_stamp.visible = false
+	_best_stamp.set_meta("show", turns <= s.best and s.best > 0)
 
 func show_fail(reason: String) -> void:
 	_panel_memory.visible = false
@@ -293,15 +425,24 @@ func show_fail(reason: String) -> void:
 		_:
 			_panel_title.text = "ターン切れ"
 			_panel_text.text = "目標のターン数を使い切った"
-	var buttons := [["1手戻す（X）", undo_pressed], ["やり直す（R）", retry_pressed]]
+	var buttons := [["1手戻す（%s）" % KeyBinds.label("undo"), undo_pressed], ["やり直す（%s）" % KeyBinds.label("retry"), retry_pressed]]
+	if reason == "turns":
+		# このまま続ける（星なし。2026-11-29、#211 クリアできないよりマシ）
+		buttons.append(["このまま続ける（星なし）", continue_pressed])
 	if _hint_ready:
-		buttons.append(["ヒント（H）", hint_pressed])
+		buttons.append(["ヒント（%s）" % KeyBinds.label("hint"), hint_pressed])
+	if _demo_ready:
+		buttons.append(["お手本を見る", demo_pressed])
 	buttons.append(["選ぶ画面（Esc）", menu_pressed])
 	_set_buttons(buttons)
 	_open_panel()
 
 func hide_panel() -> void:
 	_panel.visible = false
+	_best_stamp.visible = false
+	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if f != null and _panel.is_ancestor_of(f):
+		f.release_focus()
 
 func panel_open() -> bool:
 	return _panel.visible
@@ -313,10 +454,20 @@ func _set_buttons(list: Array) -> void:
 		var b := Button.new()
 		b.text = item[0]
 		UiText.style_button(b)
-		b.focus_mode = Control.FOCUS_NONE
+		focusable(b)
 		var sig: Signal = item[1]
 		b.pressed.connect(func(): Sfx.play("ui_click"); sig.emit())
 		_panel_buttons.add_child(b)
+
+## キー（矢印・Enter）とパッド（十字・A）でも選べるボタンにする。選んでいるボタンは金色のふち（2026-11-29、#104・#195）。
+static func focusable(b: Button) -> void:
+	b.focus_mode = Control.FOCUS_ALL
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0, 0, 0, 0)
+	box.border_color = GOLD
+	box.set_border_width_all(1)
+	box.draw_center = false
+	b.add_theme_stylebox_override("focus", box)
 
 func _open_panel() -> void:
 	_panel_stars.visible = _panel_stars.text != ""
@@ -324,6 +475,16 @@ func _open_panel() -> void:
 	_panel.reset_size()
 	_panel_t = 0.0
 	_layout_panel()
+	# 1つめのボタンを選んでおく（Enter・Space・パッドの A で押せる）
+	_focus_first.call_deferred()
+
+func _focus_first() -> void:
+	if not _panel.visible:
+		return
+	for b in _panel_buttons.get_children():
+		if b is Button and not b.is_queued_for_deletion():
+			b.grab_focus()
+			return
 
 func _layout_panel() -> void:
 	var sz := _panel.get_combined_minimum_size()
@@ -338,3 +499,43 @@ func _process(delta: float) -> void:
 		var k := minf(1.0, _panel_t / 0.25)
 		_panel.scale = Vector2.ONE * (0.85 + 0.15 * (1.0 - pow(1.0 - k, 3.0)))
 		_panel.pivot_offset = _panel.size * 0.5
+		_step_stars()
+	if _say_t >= 0.0:
+		_say_t += delta
+		_say.position = (_say_pos + Vector2(0, -_say_t * 6.0)).round()
+		_say.modulate.a = clampf(1.4 - _say_t, 0.0, 1.0)
+		if _say_t > 1.4:
+			_say_t = -1.0
+			_say.visible = false
+	if _praise_t >= 0.0:
+		_praise_t += delta
+		_praise.position.y = 46.0 - _praise_t * 8.0
+		_praise.modulate.a = clampf(1.6 - _praise_t, 0.0, 1.0)
+		var pop := 1.0 + 0.4 * maxf(0.0, 1.0 - _praise_t * 6.0)
+		_praise.pivot_offset = _praise.size * 0.5
+		_praise.scale = Vector2.ONE * pop
+		if _praise_t > 1.6:
+			_praise_t = -1.0
+			_praise.visible = false
+
+## クリアの星を1つずつ出す（上がっていく音と一緒に。#095 ほめてやれ）。そのあと「最短！」の印。
+const STAR_FIRST := 0.3
+const STAR_STEP := 0.22
+
+func _step_stars() -> void:
+	if _panel_title.text != "クリア！":
+		return
+	var want := clampi(int((_panel_t - STAR_FIRST) / STAR_STEP) + 1, 0, _star_count) if _panel_t >= STAR_FIRST else 0
+	while _stars_shown < want:
+		_stars_shown += 1
+		Sfx.play("coin", null, -2.0 + _stars_shown * 1.5, 0.0, 1.0 + 0.2 * _stars_shown)
+	_panel_stars.text = "★".repeat(_stars_shown) + "☆".repeat(3 - _stars_shown)
+	var stamp_at := STAR_FIRST + STAR_STEP * _star_count + 0.1
+	if _best_stamp.get_meta("show", false) and not _best_stamp.visible and _panel_t >= stamp_at:
+		_best_stamp.visible = true
+		_best_stamp.position = _panel.position + Vector2(_panel.size.x - 40, 4)
+		Sfx.play("level_up", null, -4.0)
+	if _best_stamp.visible:
+		var q := clampf((_panel_t - stamp_at) / 0.15, 0.0, 1.0)
+		_best_stamp.pivot_offset = _best_stamp.size * 0.5
+		_best_stamp.scale = Vector2.ONE * lerpf(2.0, 1.0, q)

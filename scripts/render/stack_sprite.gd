@@ -84,6 +84,37 @@ func set_model(m: VoxelModel) -> void:
 	_layers = []
 	queue_redraw()
 
+## 白く光らせる強さ（0〜1。当たったとき）。flash.gdshader で本当に白へ寄せる（2026-11-29、アクションゲームと同じものをパズルにも足した）。
+const FLASH_SHADER := preload("res://scripts/render/flash.gdshader")
+var white_flash := 0.0:
+	set(v):
+		if v == white_flash:
+			return
+		white_flash = v
+		if v > 0.0 and material == null:
+			var m := ShaderMaterial.new()
+			m.shader = FLASH_SHADER
+			material = m
+		if material is ShaderMaterial and (material as ShaderMaterial).shader == FLASH_SHADER:
+			(material as ShaderMaterial).set_shader_parameter("flash", v)
+
+## 当たったときに、見た目だけ横に震える（2026-11-29、アクションゲームと同じ。#047）。seconds は本当の時間。
+const JOLT_PX := 1.5
+var _jolt_t := 0.0
+var _jolt_len := 0.0
+var _jolt_amp := 0.0
+
+func hit_shake(seconds: float, power := 1.0) -> void:
+	_jolt_len = seconds + 0.05
+	_jolt_t = _jolt_len
+	_jolt_amp = JOLT_PX * power
+
+func jolt() -> Vector2:
+	if _jolt_t <= 0.0 or _jolt_len <= 0.0:
+		return Vector2.ZERO
+	var side := 1.0 if int(_jolt_t * 50.0) % 2 == 0 else -1.0
+	return Vector2(side * _jolt_amp * _jolt_t / _jolt_len, 0.0)
+
 ## 輪切りの枚数。
 func layer_count() -> int:
 	return _count if _atlas != null else _layers.size()
@@ -104,13 +135,15 @@ func _draw_slice(i: int, col := Color.WHITE) -> void:
 		draw_texture(t, -t.get_size() * 0.5, col)
 
 func _process(_delta: float) -> void:
+	if _jolt_t > 0.0:
+		_jolt_t = maxf(0.0, _jolt_t - _delta)
 	refresh()
 
 ## 画面上の位置と描く順番を今の状態に合わせる。
 func refresh() -> void:
 	if camera == null:
 		return
-	position = camera.world_to_screen(world_pos, base_height * LEVEL_PX + lift_px)
+	position = camera.world_to_screen(world_pos, base_height * LEVEL_PX + lift_px) + jolt()
 	var was_visible := visible
 	visible = not force_hidden and _on_screen()
 	if not visible:

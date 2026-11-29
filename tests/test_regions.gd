@@ -54,3 +54,14 @@ func test_five_regions_of_ten_and_an_ending():
 	var last := StageData.load_file("res://stages/50.json")
 	assert_true(last.kinds().has("boss_shadow"), "最後のぬしは闇の王の影")
 	assert_eq(Bgm.track_for("50", last), "last")
+
+## はじめの画面の「つづき」（2026-11-29、#073・#248）：まだクリアしていない一番先の本編の面
+func test_continue_id():
+	var p := Progress.new()
+	assert_eq(Regions.continue_id(p), "01")
+	p.best["01"] = 10
+	p.best["02"] = 3
+	assert_eq(Regions.continue_id(p), "03")
+	for id in Regions.main_ids():
+		p.best[id] = 10
+	assert_eq(Regions.continue_id(p), Regions.last_id(), "全部クリアしたら最後の面")

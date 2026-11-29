@@ -8,7 +8,7 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 
 - `docs/design.md`：ルール・ギミック・ステージのデータの形・操作。ここを正とする。【提案】はユーザーの承認がまだない。
 
-## 現状（2026-11-27 試作1 ＋ 遊んでみての直し4回）
+## 現状（2026-11-27 試作1 ＋ 遊んでみての直し4回 ＋ 2026-11-29 桜井さんの原則でのレビューの直し）
 
 - 地方（`Regions`）：5地方×10面。地方1「はじまりの草原」（`stages/01`〜`10`）・地方2「見張りの丘」（`11`〜`20`）・地方3「霧の森」（`21`〜`30`）・
   地方4「溶岩の谷」（`31`〜`40`）・地方5「闇の塔」（`41`〜`50`）。10面ごとにぬし（10 大イノシシ・20 塔の射手長・30 霧の大狼・40 溶岩の大甲虫・50 闇の王の影）。
@@ -19,7 +19,17 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 - 敵：スライム・射手・イノシシ・狼（追ってくる）・甲虫（殻が開いたときだけ倒せる。頭の上の丸）・影（主人公の動きをまねる。`mirror` で逆）、
   ぬし（`boss: true`、体力。鉄球ははね返って手元に戻る。狼と影のぬしは `dens` の場所へ移る）。射手の頭の上の丸で撃つまでのターン。
 - 浮き足場の下の物はふちの線だけ見える（`PlatformGhost`）。門と仕掛けのつながりは点線（右クリック・ダブルクリック・Tab。クリックは待たずにすぐ動く）。ホイール長押しで自由に見る。E で操作の説明。
-- はじめの画面（スタート・カスタム・図鑑・設定）。初めてのスタートで基本ルール。図鑑は敵・ギミック・地形・アイテムのタブ。
+- はじめの画面（はじめる／つづき（N面）・ステージを選ぶ・カスタム・図鑑・設定。重ねると下に1行の説明）。基本ルールはステージを選ぶ画面のボタンから。図鑑は敵・ギミック・地形・アイテムのタブ。
+- 2026-11-29 の桜井さんの原則でのレビューの直し（レビューは `/mnt/project-files/reviews/puzzle-game-sakurai-review.md`、design.md 1・7・8・10・11章）：
+  - 詰まったとき（`StuckHelp`）：2回続けて失敗・自分で4回やり直す・その面で3分で、ヒントとお手本（最短の手順を動かして見せる。`main.start_demo`）のボタン。
+    ターン切れの窓に「このまま続ける（星なし）」（`PuzzleState.continue_past_par`・`par_limit`）。目標を超えたクリアは星0で、次の面は開く。【提案】ユーザーに聞いている。
+  - ポイントとヒントは画面の下の帯。1〜4面のポイントを短く。地方3〜5の全部の面にヒント。
+  - 広い面は陸にちょうど収まる大きさ（`ViewFit`）。主人公が上下の文字の下に入りそうなときだけ画面をずらす（`main._hero_nudge`）。
+  - 手ごたえ：当たった瞬間に止める・火花・白く光って飛んで消える・「まとめて倒した！」（`board._burst`、アクションゲームの HitSpark・DefeatFx・flash.gdshader）。
+  - 星の線（右上の3行目「★★★は Nターンまで」、`Progress.star_goal`）、クリアの星は1つずつ、最短なら「最短！」。
+  - 歩けないとコツンと音、はじめの3回は理由（`PuzzleState.block_reason`、`board.blocked`・`hud.say`）。
+  - メニューと窓はキーとパッドで選べる（`PuzzleHud.focusable`・`menus._focus_page`）。キーの割り当て（`KeyBinds`、設定の「キーの割り当て」、progress.json の keys）とゲームパッド（本物では確かめていない）。
+  - 射手と甲虫の頭の上の丸は、今のターンの丸を大きく（色が分かりにくい人のため）。
 - カスタム：作る画面（`StageEditor`・`StageEdit`）・ためしてクリアしたターン数が最短・`user://custom/` に保存・一覧。
   作る画面はカメラが止まる。名前・広さ・目標は「設定」の窓、置いた物はダブルクリックで動き・つながり・向きを決める（右の欄）。右クリックで消す。
   ためせない（`StageEdit.problem`）・決めていない所の注意（`warnings`）。ためす中は Esc で作る画面へ。
@@ -36,7 +46,7 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 - エディタの警告（GDScript の warning）は0件にしてある。整数の割り算の警告だけは、わざとなので project.godot で切ってある。
   確かめ方：全部の警告を「エラー」にした override.cfg を置いて、`godot --headless --check-only --script res://<file>` を1つずつ（終わったら override.cfg を消す）。
 - 図鑑の説明は、長いとホイールで送れる。ボタンに重ねると見られて、クリックで選ぶとボタンから外れてもそのまま（`pick_codex`）。
-- テストはGUTで126件、すべて通る（40秒ほど）。
+- テストはGUTで148件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -54,6 +64,8 @@ godot --headless -s tools/bgm_render.gd -- <WAV の置き場>   # BGM を WAV �
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
   （`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
   `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--codex=beetle`（`:20` で説明を送る）図鑑のその項目、`--embedded` エディタの中で動いているときの設定の注意、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
+  `--help-ready` ヒントとお手本のボタンが出たところ、`--demo=3` お手本の3手目、`--demo-end` お手本おわりの窓、`--continue` ターン切れのあと続けたところ、`--bump=E` 歩けない向きへ押したところ、
+  `--late=20` で `--solve` の最後の1手を20フレームあとに（倒した瞬間を写す。`--frames=29` など）、`--menu=keys` キーの割り当て、
   `--edit` 作る画面（`=settings` 設定の窓・`=link` 押し板のつなぎ先・`=warn` 注意の窓・`=hover` 指しているマス・`=enemies` 敵のタブ。ふつうはスライムの道を決めているところ）、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
 - `tools/solve.gd -- 05 --write` は最短の手数・目標ターン数・最短の手順（solution）と、かけらを取る最短の手順（shard_solution）をステージの JSON に書く。
   広い面は数十秒〜数分かかるので、いくつかに分けて並べて走らせる（このマシンは記憶が15GBなので、並べるのは2つまで）。
@@ -68,22 +80,25 @@ scripts/puzzle/  パズルのルール（RefCounted、描画に依存しない�
   puzzle_state.gd    局面と1ターンのルール（move・drop・ladder・descend → 敵が歩く → 射手が撃つ → 判定）。layer 0 は地面、1 は浮き足場。
                      箱（crates、積める）・氷・鏡・イノシシ・門に挟まる。events は描画用（z0・z1 は高さ）。preview は敵のこれから
   puzzle_solver.gd   幅優先で最短の手数を出す（親をたどって手順も出す。need_shard でかけらを取る最短）。par_for が目標ターン数。encode・decode・replay は手順の文字
-  regions.gd         地方（10面ずつ・裏ステージ・開く条件・次のステージ・番号の表示）
+  regions.gd         地方（10面ずつ・裏ステージ・開く条件・次のステージ・番号の表示・continue_id はつづきの面）
+  stuck_help.gd      詰まったときにヒントとお手本を出すか（失敗2回・やり直し4回・3分）
+  view_fit.gd        陸（島の外でないマス）の広さと高さの差から、全体を見るときの大きさを決める
+  key_binds.gd       キーの割り当て（動作ごとに2つ、入れかえ、InputMap へ apply、label、パッドのボタン、move_dir）
   memories.gd        瞳の記憶（地方ごとの言葉）。【提案】
   stage_edit.gd      カスタムのステージを道具で書きかえる（作る画面のルール）。custom_stages.gd は保存と一覧
   window_fit.gd      ウィンドウで遊ぶときの大きさ（画面に収まる 640×360 の整数倍）と置く所
-  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面）。user://progress.json。星
+  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面・キー）。user://progress.json。星（目標を超えたら0）と star_goal（次の星の線）
   codex.gd           図鑑の一覧（id → 分類・名前・説明）
 scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
   board.gd           地形（Terrain）・小物・主人公・敵・鉄球を置き、動きを見せる。入力は try_action / click
   board_overlay.gd   敵の動き・射手が次に撃つ所・弾・カーソルの下のマス・主人公の頭の上の印
-  hud.gd             ステージの名前・目標・ターン数・操作・ポイントとヒントの窓（画面の中央）・クリアとやられたときの窓
+  hud.gd             ステージの名前・目標・ターン数・星の線・操作・ポイントとヒントの帯（画面の下）・クリアとやられたときの窓・お手本・ほめ言葉・理由の言葉
   tool_icons.gd      作る画面の道具のアイコン（模型を SubViewport で写して 28×28 に）
-  menus.gd           はじめの画面・基本ルール・ステージを選ぶ（地方のタブ）・瞳の記憶・カスタムの一覧・図鑑（分類のタブ、回る模型）・設定
+  menus.gd           はじめの画面・基本ルール・ステージを選ぶ（地方のタブ）・瞳の記憶・カスタムの一覧・図鑑（分類のタブ、回る模型）・設定・キーの割り当て
   editor.gd          カスタムの作る画面（道具・設定の窓・右の決める欄・注意の窓・ためす・保存）
   platform_ghost.gd  浮き足場の下の物を、板の上からふちの線で見せる（CanvasGroup とシェーダー）
   puzzle_props.gd    パズルだけの小物（旗・ワープ床・ジャンプ台・はしご・縄・記憶のかけら・坂・磁石・ひび・動く床・紙吹雪）
-  main.gd            はじめの画面と遊ぶ画面の切りかえ、操作、カメラ、2回続けての失敗、画面の確認の引数
+  main.gd            はじめの画面と遊ぶ画面の切りかえ、操作（キー・パッド）、カメラ、詰まったときの助けとお手本、画面の確認の引数
 stages/          ステージのデータ（docs/design.md 6章）
 scripts/audio/bgm_synth.gd・bgm.gd  BGM（パズルだけのもの）。BgmSynth が曲を作り（コード・決まった種、VERSION を上げると作り直す）、Bgm が鳴らす（2つの鳴らす所で入れかえ）
 scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲームから写したもの（Terrain・HeroModel・EnemyModels・Props など）。
@@ -91,6 +106,8 @@ scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲ�
                  stack_camera.gd に key_turn（false で Q/E の回転をしない）を足した。voxel_model.gd に atlas()（輪切りを縦に並べた1枚の絵）、
                  stack_sprite.gd はそれを draw_texture_rect_region で描く（copy_layers・layer_count）。
                  警告をなくすため、terrain.gd（使っていない変数・引数）と atmosphere.gd（len という名前）を少し直した（動きは同じ）。
+                 2026-11-29：stack_sprite.gd に white_flash（flash.gdshader）と hit_shake を足した。sfx.gd の play に pitch（音の高さ）を足した。
+                 hit_spark.gd・defeat_fx.gd・flash.gdshader はアクションゲームから写した（defeat_fx は _layers の代わりに copy_layers を使う）。
 tests/           GUTのテスト
 addons/gut/      GUT 9.5.0（アクションゲームと同じく gut_loader.gd の1行を直して 4.7 で動かしている）
 ```
