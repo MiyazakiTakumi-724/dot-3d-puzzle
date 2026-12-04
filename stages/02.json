@@ -1,32 +1,33 @@
 {
   "name": "上から鉄球",
-  "points": "Space で、向いている方のとなりへ鉄球を落とす（となりのマスをクリックしても落とせる。Shift＋WASD で向きだけ変わる）。\n自分より低い所にいる敵に当てると倒せる。\n1回行動すると敵も1歩動く。まちがえたら X で1手戻す。",
+  "points": "低い所にいる敵の上へ、Space（またはクリック）で鉄球を落とすと倒せる。同じ高さでは倒せない。\n落とした鉄球は、そのマスへ歩くと拾い直せる。",
   "hint": "",
   "objectives": ["defeat"],
-  "par": 6,
-  "best": 3,
-  "solution": ["E", "S", "drop:S"],
-  "shard_solution": ["S", "W", "W", "E", "drop:S"],
+  "par": 17,
+  "best": 13,
+  "solution": ["N", "E", "drop:E", "E", "drop:N", "N", "S", "W", "W", "N", "N", "N", "drop:E"],
+  "shard_solution": ["N", "E", "E", "drop:E", "E", "drop:N", "N", "S", "E", "E", "N", "N", "N", "N", "S", "drop:W"],
   "start_dir": "S",
   "theme": "grass",
   "heights": [
-    "122221",
-    "122221",
     "222222",
-    "000000",
-    "000000",
-    "000000"
+    "200002",
+    "200002",
+    "200002",
+    "221122",
+    "222222"
   ],
   "objects": [
-    "T....T",
-    "..@...",
+    "T.....",
     "......",
     "......",
-    ".F..T.",
-    "T....F"
+    "......",
+    "......",
+    "@....."
   ],
   "entities": [
-    {"type": "slime", "path": [[0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [5, 3]], "mode": "pingpong", "start": 5},
-    {"type": "item", "cell": [0, 2], "kind": "shard"}
+    {"type": "slime", "path": [[1, 1], [2, 1], [3, 1], [4, 1]], "mode": "pingpong", "start": 0},
+    {"type": "slime", "path": [[1, 3], [2, 3], [3, 3], [4, 3]], "mode": "pingpong", "start": 3},
+    {"type": "item", "cell": [5, 0], "kind": "shard"}
   ]
 }

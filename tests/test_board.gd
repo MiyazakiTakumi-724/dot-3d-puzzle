@@ -47,7 +47,8 @@ func test_undo_returns_to_previous_state():
 	var s := StageData.load_file("res://stages/01.json")
 	board.setup(camera, s)
 	var start := board.state.hero
-	board.try_action("move", 2)
+	var first: Array = PuzzleSolver.decode(s.solution[0])  # 地図を作り直しても歩ける向き（最短の手順の1手目）
+	board.try_action(first[0], first[1])
 	assert_ne(board.state.hero, start)
 	assert_true(board.undo())
 	assert_eq(board.state.hero, start)
@@ -88,7 +89,8 @@ func test_restart_is_undoable_and_reset_clears_history():
 	var s := StageData.load_file("res://stages/01.json")
 	board.setup(camera, s)
 	var start := board.state.hero
-	board.try_action("move", 2)
+	var first: Array = PuzzleSolver.decode(s.solution[0])  # 地図を作り直しても歩ける向き（最短の手順の1手目）
+	board.try_action(first[0], first[1])
 	var moved := board.state.hero
 	assert_ne(moved, start)
 	board.restart(true)
