@@ -254,6 +254,9 @@ func _deco(include_dyn := false) -> Dictionary:
 			"~":
 				if stage.theme == "lava" and state.is_water(c):
 					d[c + OFFSET] = "lava"  # 溶岩の谷の水は溶岩に見せる（ルールは水と同じ）
+	for c: Vector2i in state.cooled:
+		if not d.has(c + OFFSET):
+			d[c + OFFSET] = "paving"  # 溶岩ガメの冷えた岩は石の面に見せる
 	if rich_graphics:
 		if stage.theme in ["mist", "tower"]:
 			for y in stage.size.y:
@@ -570,21 +573,21 @@ static func enemy_kind(kind: String) -> EnemyKind.Kind:
 			return EnemyKind.Kind.CHARGER
 		"wolf":
 			return EnemyKind.Kind.WOLF
-		"beetle":
-			return EnemyKind.Kind.BEETLE
 	return EnemyKind.Kind.WEAK
 
 ## 図鑑の id（slime・boss_wolf など）の模型を描く大きさ。敵は EnemyModels の大きさ、影は主人公と同じ、ぬしはさらに大きく。
 static func model_scale(id: String) -> float:
 	var boss := id.begins_with("boss_")
 	var kind := id.trim_prefix("boss_")
-	var base := EnemyModels.DRAW_SCALE if kind in ["slime", "archer", "boar", "wolf", "beetle"] else 0.5
+	var base := EnemyModels.DRAW_SCALE if kind in ["slime", "archer", "boar", "wolf", "turtle"] else 0.5
 	return base * (BOSS_SCALE if boss else 1.0)
 
 ## 敵の姿。影は主人公を暗くした姿（ぬしは王のかんむり）。
 static func enemy_model(kind: String, boss := false) -> VoxelModel:
 	if kind == "shadow":
 		return PuzzleProps.shadow_hero(boss)
+	if kind == "turtle":
+		return PuzzleProps.lava_turtle()
 	return EnemyModels.model(enemy_kind(kind))
 
 func _actor(model: VoxelModel, bias: int) -> StackSprite:
@@ -704,8 +707,6 @@ func _place_actors(p: float) -> void:
 		s.draw_bias = _layer_bias(ep, eh, 2)
 		if e["kind"] == "archer" or e["kind"] == "boar":
 			s.turn = dir_turn(e["facing"]) if not (_enemy_moves.has(i) and p < 1.0) else s.turn
-		# 甲虫は殻が開いているターンだけ明るく光る
-		s.modulate = Color(1.35, 1.2, 0.75) if e["kind"] == "beetle" and state.beetle_open(i) else Color.WHITE
 		if _enemy_moves.has(i) and p < 1.0:
 			var mv: Array = _enemy_moves[i]
 			var d: Vector2i = mv[1] - mv[0]
@@ -772,7 +773,7 @@ func _make_ball_paths() -> void:
 				path["segs"].append({"from": ev["from"], "to": ev["to"], "h0": float(ev["z0"]), "h1": float(ev["z1"]), "kind": ev["kind"]})
 				path["cell"] = ev["to"]
 				path["end"] = Vector3i(ev["to"].x, ev["to"].y, 0)
-			"boss_hit", "shell":
+			"boss_hit":
 				for pth in _ball_paths:
 					if pth["end"] != null and pth["cell"] == ev["cell"]:
 						var last: Dictionary = pth["segs"][-1]
@@ -798,7 +799,7 @@ func _make_ball_paths() -> void:
 			_ball_land_cell = first_segs[0]["to"]
 			_ball_fall_levels = maxi(0, roundi(first_segs[0]["h0"] - first_segs[0]["h1"]))
 		for ev in state.events:
-			var is_hit: bool = ev["t"] in ["boss_hit", "shell"] or (ev["t"] == "enemy_die" and ev.get("by", "") == "ball")
+			var is_hit: bool = ev["t"] == "boss_hit" or (ev["t"] == "enemy_die" and ev.get("by", "") == "ball")
 			if not is_hit:
 				continue
 			for pth in _ball_paths:
@@ -1160,8 +1161,8 @@ func _play_sounds() -> void:
 				Sfx.play("roll")
 			"boss_hit":
 				pass  # 鉄球が当たった瞬間に（_burst）
-			"shell":
-				Sfx.play("block")
+			"cool":
+				Sfx.play("stomp")
 			"boss_stun":
 				Sfx.play("stomp")
 				camera.shake(2.0)

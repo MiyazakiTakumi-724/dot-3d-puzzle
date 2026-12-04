@@ -18,7 +18,7 @@ const TOOLS := {
 	"tree": ["木", ""], "rock": ["岩", ""], "water": ["水", "water"],
 	"hero": ["主人公", ""], "flag": ["旗", ""],
 	"slime": ["スライム", "slime"], "archer": ["射手", "archer"], "boar": ["イノシシ", "boar"],
-	"wolf": ["狼", "wolf"], "beetle": ["甲虫", "beetle"], "shadow": ["影", "shadow"],
+	"wolf": ["狼", "wolf"], "turtle": ["溶岩ガメ", "turtle"], "shadow": ["影", "shadow"],
 	"plate": ["押し板", "plate"], "crystal": ["水晶", "crystal"], "gate": ["門", "gate"], "lift": ["動く床", "lift"],
 	"magnet": ["磁石", "magnet"], "teleport": ["ワープ床", "teleport"], "spring": ["ジャンプ台", "spring"],
 	"crumble": ["崩れる床", "crumble"], "platform": ["浮き足場", "platform"], "ice": ["氷", "ice"],
@@ -31,7 +31,7 @@ const TOOLS := {
 const GROUPS := [
 	["地面", "ground", ["ground", "void", "water", "ice", "slope", "crumble", "tree", "rock"]],
 	["ギミック", "plate", ["plate", "crystal", "gate", "lift", "magnet", "teleport", "spring", "platform", "mirror", "crate"]],
-	["敵", "slime", ["slime", "archer", "boar", "wolf", "beetle", "shadow"]],
+	["敵", "slime", ["slime", "archer", "boar", "wolf", "turtle", "shadow"]],
 	["道具", "rope", ["ladder", "rope", "spare", "ball"]],
 	["主人公と旗", "hero", ["hero", "flag"]],
 ]
@@ -44,15 +44,15 @@ static func group_of(tool_id: String) -> int:
 	return -1
 
 ## 名前（選んだ物の窓に出す）
-const NAMES := {"slime": "スライム", "archer": "射手", "boar": "イノシシ", "wolf": "狼", "beetle": "甲虫", "shadow": "影",
+const NAMES := {"slime": "スライム", "archer": "射手", "boar": "イノシシ", "wolf": "狼", "turtle": "溶岩ガメ", "shadow": "影",
 	"plate": "押し板", "crystal": "水晶",
 	"gate": "門", "lift": "動く床", "magnet": "磁石", "mirror": "鏡", "slope": "坂", "teleport": "ワープ床",
 	"spring": "ジャンプ台", "crumble": "崩れる床", "platform": "浮き足場", "ice": "氷", "crate": "木の箱", "item": "道具", "ball": "鉄球"}
 ## 1マスに1つの物（cell を持つ）
 const SINGLE := ["archer", "boar", "wolf", "shadow", "plate", "gate", "crystal", "magnet", "spring", "mirror", "ball"]
 ## 敵（倒す目標に要る）と、道を歩く敵
-const ENEMIES := ["slime", "archer", "boar", "wolf", "beetle", "shadow"]
-const WALKERS := ["slime", "beetle"]
+const ENEMIES := ["slime", "archer", "boar", "wolf", "turtle", "shadow"]
+const WALKERS := ["slime", "turtle"]
 ## いくつものマスをまとめて持つ物（cells）
 const MULTI := ["crumble", "ice", "crate"]
 const ITEMS := ["ladder", "rope", "spare"]
@@ -228,11 +228,7 @@ func apply(tool: String, c: Vector2i) -> bool:
 		return true
 	if tool in WALKERS:
 		_clear_cell_entities(c, false)
-		var we := {"type": tool, "path": [[c.x, c.y]], "mode": "pingpong", "start": 0}
-		if tool == "beetle":
-			we["period"] = 3
-			we["phase"] = 0
-		d["entities"].append(we)
+		d["entities"].append({"type": tool, "path": [[c.x, c.y]], "mode": "pingpong", "start": 0})
 		return true
 	if tool in SINGLE:
 		_clear_cell_entities(c, false)
@@ -384,10 +380,8 @@ func select_kind(i: int) -> String:
 		return ""
 	var t: String = d["entities"][i]["type"]
 	match t:
-		"slime":
+		"slime", "turtle":
 			return "route"
-		"beetle":
-			return "beetle"
 		"shadow":
 			return "shadow"
 		"plate", "crystal":

@@ -123,6 +123,14 @@ static func _read_entity(e: Dictionary) -> Dictionary:
 			for v in out[key]:
 				list.append(_cell(v))
 			out[key] = list
+	if out.has("paths"):  # 溶岩の大ガメの道（道のならび）
+		var paths: Array = []
+		for pth in out["paths"]:
+			var list: Array = []
+			for v in pth:
+				list.append(_cell(v))
+			paths.append(list)
+		out["paths"] = paths
 	for key in ["dir", "view"]:
 		if out.has(key) and typeof(out[key]) == TYPE_STRING:
 			out[key] = DIR_NAMES.find(out[key])
@@ -138,6 +146,14 @@ static func _write_entity(e: Dictionary) -> Dictionary:
 			for v: Vector2i in out[key]:
 				list.append([v.x, v.y])
 			out[key] = list
+	if out.has("paths"):
+		var paths: Array = []
+		for pth in out["paths"]:
+			var list: Array = []
+			for v: Vector2i in pth:
+				list.append([v.x, v.y])
+			paths.append(list)
+		out["paths"] = paths
 	for key in ["dir", "view"]:
 		if out.has(key) and typeof(out[key]) == TYPE_INT:
 			out[key] = DIR_NAMES[out[key]]

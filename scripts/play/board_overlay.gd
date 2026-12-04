@@ -81,8 +81,6 @@ func _draw() -> void:
 		var e: Dictionary = st.enemies[i]
 		if e["alive"] and e["kind"] == "archer" and not board.demo:
 			_draw_archer_timer(st, i)
-		if e["alive"] and e["kind"] == "beetle" and not board.demo:
-			_draw_shell_timer(st, i)
 		if e["alive"] and e.get("boss", false) and not board.demo:
 			_draw_boss_marks(st, i)
 	for s in _shots:
@@ -189,9 +187,6 @@ func _draw_aim(st: PuzzleState) -> void:
 						var rpoly := _cell_poly(ev["to"], float(ev["z1"]) + 0.03, 0.75)
 						rpoly.append(rpoly[0])
 						draw_polyline(rpoly, rc, 0.75)
-					elif ev["t"] == "shell":
-						var sp := _pt(ev["cell"], h + 0.3)
-						draw_arc(sp, 3.5, 0.0, TAU, 12, Color(1.0, 0.85, 0.35, 0.9), 0.75)
 			if hit_enemy:
 				col = Color(1.0, 0.5, 0.3, 0.95)
 			aim_tip = ("真下に鉄球を落とす" if act[1] == -1 else "鉄球を落とす") + ("（倒せる！）" if hit_enemy else "")
@@ -398,29 +393,6 @@ const DOT_GAP := 5.0
 func _timer_dot(p: Vector2, col: Color, now: bool) -> void:
 	draw_circle(p, 2.7 if now else 2.0, Color(0.95, 0.92, 0.85, 0.95))
 	draw_circle(p, 2.0 if now else 1.4, col)
-
-## 甲虫：頭の上の丸。金色の丸がいまのターンに来ると殻が開いている（そのときに当てると倒せる）。
-## 射手と同じく、左から順にターンが進む。開いている間は全部の丸が光る。
-func _draw_shell_timer(st: PuzzleState, i: int) -> void:
-	var e: Dictionary = st.enemies[i]
-	var n: int = e["period"]
-	var r := posmod(st.turn + e["phase"], n)
-	var h := float(st.floor_height(e["cell"], e["layer"]))
-	var lift := (4.6 if e.get("boss", false) else 3.4)
-	var base := _pt(e["cell"], h + lift)
-	if e.get("boss", false):
-		base.y -= 6.0  # ハートの上
-	var open := st.beetle_open(i)
-	for k in n:
-		var p := base + Vector2((k - (n - 1) * 0.5) * DOT_GAP, 0)
-		var col := Color(0.08, 0.07, 0.1)
-		if open:
-			col = Color(1.0, 0.82, 0.2)
-		elif k == r:
-			col = Color(0.55, 0.85, 1.0)
-		elif k == 0:
-			col = Color(0.45, 0.35, 0.12)  # 開く番
-		_timer_dot(p, col, k == r)
 
 ## 影：主人公が東西南北のどれかへ歩いたら、影がどこへ行くか（行けない向きは×）。
 func _draw_shadow_plan(st: PuzzleState, i: int) -> void:

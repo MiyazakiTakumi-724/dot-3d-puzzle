@@ -565,9 +565,9 @@ static func codex_model(id: String) -> VoxelModel:
 			return PuzzleProps.mirror("/")
 		"crate":
 			return PuzzleProps.crate()
-		"slime", "archer", "boar", "wolf", "beetle", "shadow":
+		"slime", "archer", "boar", "wolf", "turtle", "shadow":
 			return PuzzleBoard.enemy_model(id)
-		"boss_boar", "boss_archer", "boss_wolf", "boss_beetle", "boss_shadow":
+		"boss_boar", "boss_archer", "boss_wolf", "boss_turtle", "boss_shadow":
 			return PuzzleBoard.enemy_model(id.trim_prefix("boss_"), true)
 		"slope":
 			return PuzzleProps.slope()

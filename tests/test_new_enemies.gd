@@ -1,5 +1,5 @@
 extends GutTest
-## 地方3〜5の敵（2026-11-27 の4回目）：狼（追ってくる）・甲虫（殻が開いた時だけ倒せる）・影（主人公の動きをまねる）と、そのぬし。
+## 地方3〜5の敵（2026-11-27 の4回目）：狼（追ってくる）・影（主人公の動きをまねる）と、そのぬし。
 ## 向き：0 北 1 東 2 南 3 西。
 
 const N := 0
@@ -62,48 +62,6 @@ func test_wolf_boss_jumps_to_the_next_den_when_hit():
 	# 当てられたターンは次の巣 (4,2) へ跳び、そのあと追ってくる
 	assert_eq(p.enemies[0]["cell"], Vector2i(4, 2))
 
-# ---- 甲虫 ----
-
-func test_beetle_walks_its_path_like_a_slime():
-	var p := _state(["0000", "0000"], ["@...", "...."], [{"type": "beetle", "path": [[2, 1], [3, 1]], "period": 3}])
-	assert_true(p.move(E))
-	assert_eq(p.enemies[0]["cell"], Vector2i(3, 1))
-	assert_true(p.move(E))
-	assert_eq(p.enemies[0]["cell"], Vector2i(2, 1), "端で折り返す")
-
-func test_beetle_shell_blocks_the_ball_until_it_opens():
-	# 殻は (turn + phase) % period == 0 のターンに開いている（当てる時の turn で見る）
-	var p := _state(["10"], ["@."], [{"type": "beetle", "path": [[1, 0]], "period": 2, "phase": 1}])
-	assert_false(p.beetle_open(0))
-	assert_true(p.drop(E))
-	assert_true(p.enemies[0]["alive"], "殻を閉じているので効かない")
-	assert_eq(p.balls_held, 1, "鉄球ははね返って手元へ")
-	assert_eq(p.turn, 1)
-	assert_true(p.beetle_open(0))
-	assert_true(p.drop(E))
-	assert_false(p.enemies[0]["alive"])
-
-func test_closed_shell_stops_an_archer_shot():
-	# 射手 (0,0) が東へ撃つ。甲虫 (2,0) は殻を閉じているので弾は止まり、倒れない。主人公 (4,0) にも当たらない
-	var p := _state(["00000", "00000"], [".....", "....@"], [
-		{"type": "archer", "cell": [0, 0], "dir": "E", "period": 1, "phase": 0},
-		{"type": "beetle", "path": [[2, 0]], "period": 5, "phase": 3},
-		{"type": "slime", "path": [[4, 0]]}], {"objectives": ["goal"]})
-	var shot := p.shot_path(0)
-	assert_eq(shot["hit"], "shell")
-	assert_eq(shot["stop"], Vector2i(2, 0))
-	# 殻が開くターンなら倒れる
-	var q := _state(["00000", "00000"], [".....", "....@"], [
-		{"type": "archer", "cell": [0, 0], "dir": "E", "period": 1, "phase": 0},
-		{"type": "beetle", "path": [[2, 0]], "period": 1, "phase": 0}], {"objectives": ["goal"]})
-	assert_eq(q.shot_path(0)["hit"], "enemy")
-
-func test_beetle_boss_loses_hp_and_turns_back():
-	var p := _state(["1000"], ["@..."], [{"type": "beetle", "path": [[1, 0], [2, 0], [3, 0]], "period": 1, "boss": true, "hp": 2}])
-	assert_true(p.drop(E))
-	assert_eq(p.enemies[0]["hp"], 1)
-	assert_eq(p.balls_held, 1)
-
 # ---- 影 ----
 
 func test_shadow_copies_the_heros_steps():
@@ -159,9 +117,6 @@ func test_key_includes_the_new_enemies():
 	var w1 := _state(["00000"], ["@...."], [{"type": "wolf", "cell": [3, 0]}])
 	var w2 := _state(["00000"], ["@...."], [{"type": "wolf", "cell": [4, 0]}])
 	assert_ne(w1.key(), w2.key())
-	var b1 := _state(["00000"], ["@...."], [{"type": "beetle", "path": [[3, 0]], "period": 2, "phase": 0}])
-	var b2 := _state(["00000"], ["@...."], [{"type": "beetle", "path": [[3, 0]], "period": 2, "phase": 1}])
-	assert_ne(b1.key(), b2.key())
 
 func test_solver_beats_a_small_wolf_stage():
 	var s := StageData.from_dict({"heights": ["2200", "2200", "0000"], "objects": ["@...", "....", "...."],

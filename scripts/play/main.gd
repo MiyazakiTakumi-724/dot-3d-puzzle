@@ -3,7 +3,7 @@ extends Node2D
 ##
 ## 画面の確認：`godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
 ## （`--select=0` で0番の敵の動きを出す、`--routes` で全員、`--far` で全体、`--points` でポイントの窓、`--hint` でヒントの窓、
-##  `--menu`（`=stages`・`=codex`・`=settings`）ではじめの画面、`--codex=beetle` で図鑑のその項目（`:20` で説明を送る）、`--frames=30` で写すまでのフレーム、
+##  `--menu`（`=stages`・`=codex`・`=settings`）ではじめの画面、`--codex=turtle` で図鑑のその項目（`:20` で説明を送る）、`--frames=30` で写すまでのフレーム、
 ##  `--solve` で最短の手順を全部進める（`--solve=shard` は記憶のかけらを取る手順）、`--unlock` ですべて開ける、`--seen` で図鑑をすべて見たことにする。
 ##  写すときは記録を読まず、保存もしない）
 ## 2026-11-29（桜井さんの原則でのレビュー）：詰まったときのヒントとお手本（StuckHelp・start_demo）、
@@ -794,12 +794,12 @@ func _apply_args() -> void:
 					editor.tool = "crystal"
 					editor._refresh()
 				"enemies":
-					# 敵のタブ。狼と影を置き、甲虫の道を決めている所
+					# 敵のタブ。狼と影を置き、溶岩ガメの道を決めている所
 					editor.tool = "wolf"
 					editor.click_cell(Vector2i(1, 1))
 					editor.tool = "shadow"
 					editor.click_cell(Vector2i(1, 4))
-					editor.tool = "beetle"
+					editor.tool = "turtle"
 					editor.click_cell(Vector2i(4, 4))
 					editor.click_cell(Vector2i(4, 4))
 					editor.click_cell(Vector2i(4, 4), true)
@@ -827,7 +827,7 @@ func _apply_args() -> void:
 			menus.embedded_note = true
 			menus.refresh()
 		elif a.begins_with("--codex="):
-			# 図鑑でその id を選んだところ（`--codex=beetle:20` で説明を 20px 送る）
+			# 図鑑でその id を選んだところ（`--codex=turtle:20` で説明を 20px 送る）
 			var parts := a.trim_prefix("--codex=").split(":")
 			menus.codex_group = Codex.group(parts[0])
 			show_menu("codex")

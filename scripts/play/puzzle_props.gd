@@ -457,3 +457,47 @@ static func shadow_hero(boss := false) -> VoxelModel:
 							m.set_voxel(Vector3i(x, y, top + 4), Color("fff0a0"))
 		_cache[key] = m
 	return _cache[key]
+
+## 溶岩ガメ（2026-12-05 甲虫と入れかえ）：黒い岩の甲羅に、溶岩の光るひび。前（y の大きい側）に頭。
+static func lava_turtle() -> VoxelModel:
+	if not _cache.has("lava_turtle"):
+		var m := VoxelModel.new()
+		m.size = Vector3i(22, 26, 14)
+		var rock := Color("3a3236")
+		var skin := Color("7a4a32")
+		var glow := Color("ff8a2a")
+		# 4本の足
+		for x in [3, 16]:
+			for y in [6, 16]:
+				VoxelDraw.fill(m, Vector3i(x, y, 0), Vector3i(x + 2, y + 2, 3), skin.darkened(0.2))
+		# 頭と首
+		VoxelDraw.ellipsoid(m, Vector3(10.5, 22.0, 5.0), Vector3(3.5, 3.5, 3.0), skin)
+		_eyes_puzzle(m, 25, 6, [8, 12])
+		# 甲羅：低いドーム
+		VoxelDraw.ellipsoid(m, Vector3(10.5, 11.5, 4.0), Vector3(9.5, 10.5, 7.0), rock, func(p: Vector3i) -> bool: return p.z >= 2)
+		# 甲羅のふち
+		VoxelDraw.cylinder(m, Vector2(10.5, 11.5), 9.0, 2, 2, rock.darkened(0.35))
+		# 溶岩のひび：てっぺん近くに六角の線
+		var vox := m.voxels()
+		for y in 26:
+			for x in 22:
+				var top := -1
+				for z in range(13, -1, -1):
+					if vox.has(Vector3i(x, y, z)):
+						top = z
+						break
+				if top < 6:
+					continue
+				var dx := x - 10.5
+				var dy := y - 11.5
+				var ring := absf(Vector2(dx, dy * 0.9).length() - 5.0) < 0.7
+				var spoke := (absf(dx) < 0.6 or absf(dy - dx * 0.6) < 0.6 or absf(dy + dx * 0.6) < 0.6) and Vector2(dx, dy).length() > 5.0
+				if ring or spoke:
+					m.set_voxel(Vector3i(x, y, top), glow)
+		_cache["lava_turtle"] = VoxelShade.apply(m)
+	return _cache["lava_turtle"]
+
+static func _eyes_puzzle(m: VoxelModel, y: int, z: int, xs: Array) -> void:
+	for x in xs:
+		m.set_voxel(Vector3i(x, y - 1, z), Color("ffe080"))
+		m.set_voxel(Vector3i(x, y - 1, z + 1), Color("201010"))

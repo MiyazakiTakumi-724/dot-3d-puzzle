@@ -316,17 +316,6 @@ func _refresh_inspector() -> void:
 				if edit.route_clear(selected):
 					_push_undo_snap(pre)
 					_changed())
-		"beetle":
-			_insp_label("道：%dマス" % e["path"].size())
-			_insp_button("動き：" + ("往復" if e.get("mode", "pingpong") == "pingpong" else "一周"),
-				func(): _insp_edit(func(): edit.toggle_mode(selected)))
-			_insp_stepper("開く間隔", int(e.get("period", 3)), func(k): _insp_edit(func(): edit.set_period(selected, k)))
-			_insp_stepper("ずれ", int(e.get("phase", 0)), func(k): _insp_edit(func(): edit.set_phase(selected, k)))
-			_insp_button("道を消す", func():
-				var pre := edit.d.duplicate(true)
-				if edit.route_clear(selected):
-					_push_undo_snap(pre)
-					_changed())
 		"shadow":
 			_insp_button("まね：" + ("逆の向き" if e.get("mirror", false) else "同じ向き"), func(): _insp_edit(func(): edit.turn(selected)))
 		"link":
@@ -607,7 +596,7 @@ func _refresh() -> void:
 	_status.tooltip_text = _status.text
 	var sk := edit.select_kind(selected) if selected >= 0 else ""
 	match sk:
-		"route", "beetle":
+		"route":
 			_help.text = "となりのマスをクリックで道をのばす　右クリック 1つ戻す\nダブルクリック・Enter 決める"
 		"link":
 			_help.text = "門・動く床・磁石をクリックでつなぐ（もう一度で外す）\nダブルクリック・Enter 決める"
@@ -767,7 +756,7 @@ func click_cell(c: Vector2i, double := false) -> void:
 		return
 	if double:
 		# 1回目のクリックで変えた分を戻してから、その物を選ぶ（選んでいる物の道やつなぎ先を決めている間は、決めて終わる）
-		if selected >= 0 and edit.select_kind(selected) in ["route", "beetle", "link"]:
+		if selected >= 0 and edit.select_kind(selected) in ["route", "link"]:
 			select(-1)
 			return
 		# （何もないマスへ置いたのなら、そのまま置いた物を選ぶ）
@@ -784,7 +773,7 @@ func click_cell(c: Vector2i, double := false) -> void:
 	_before = {}
 	if selected >= 0:
 		match edit.select_kind(selected):
-			"route", "beetle":
+			"route":
 				var pre := edit.d.duplicate(true)
 				if edit.route_click(selected, c):
 					_push_undo_snap(pre)
@@ -812,7 +801,7 @@ func click_cell(c: Vector2i, double := false) -> void:
 func right_cell(c: Vector2i) -> void:
 	if selected >= 0:
 		match edit.select_kind(selected):
-			"route", "beetle":
+			"route":
 				var pre := edit.d.duplicate(true)
 				if edit.route_back(selected):
 					_push_undo_snap(pre)

@@ -97,7 +97,7 @@ static func import_code(text: String) -> Dictionary:
 		if not (e is Dictionary) or not e.has("type"):
 			return {}
 		var t: String = str(e["type"])
-		if t in ["slime", "beetle"]:
+		if t in ["slime", "turtle"]:
 			if not (e.get("path") is Array) or (e["path"] as Array).is_empty():
 				return {}
 		elif t in ["lift", "teleport", "crumble", "platform", "ice", "crate", "slope"]:
