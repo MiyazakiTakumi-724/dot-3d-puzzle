@@ -16,7 +16,8 @@ func test_zoom_by_land_size():
 	assert_eq(ViewFit.zoom_for(Vector2i(6, 6)), 1.0)
 	assert_eq(ViewFit.zoom_for(Vector2i(7, 7)), 1.0)
 	assert_almost_eq(ViewFit.zoom_for(Vector2i(12, 12)), 0.58, 0.02)
-	assert_almost_eq(ViewFit.zoom_for(Vector2i(14, 14)), 0.5, 0.001, "これより小さくはしない")
+	assert_almost_eq(ViewFit.zoom_for(Vector2i(15, 15)), 0.467, 0.02)
+	assert_almost_eq(ViewFit.zoom_for(Vector2i(18, 18)), 0.42, 0.001, "これより小さくはしない")
 	assert_almost_eq(ViewFit.zoom_for(Vector2i(9, 5)), 0.78, 0.02, "長い方の辺で決める")
 
 ## 11×11 でも陸が小さければ大きく見る

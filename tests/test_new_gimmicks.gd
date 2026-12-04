@@ -178,3 +178,36 @@ func test_archer_chief_jumps_to_the_next_tower_when_hit():
 	assert_true(q.drop(S))
 	assert_eq(q.enemies[0]["cell"], Vector2i(3, 1), "次の塔へ跳ぶ")
 	assert_eq(q.enemies[0]["period"], 2)
+
+func test_magnet_channel_membership():
+	var p := _state(["0000"], ["@..G"], [
+		{"type": "plate", "cell": [1, 0], "channel": "a"},
+		{"type": "magnet", "cell": [2, 0], "channel": "a"},
+	])
+	assert_eq(p.channel_at(Vector2i(2, 0)), "a")
+	var m := p.channel_members("a")
+	assert_has(m["from"], Vector2i(1, 0))
+	assert_has(m["to"], Vector2i(2, 0))
+	assert_has(p.channels(), "a")
+
+func test_spring_and_ice_do_not_land_on_ground_slope():
+	var ps := _state(["1111"], ["@..G"], [
+		{"type": "spring", "cell": [1, 0]},
+		{"type": "slope", "cells": [[3, 0]], "dir": "E"},
+	])
+	assert_true(ps.move(E))
+	assert_eq(ps.hero, Vector2i(1, 0), "ジャンプ台は坂の上に降りない")
+	var pi := _state(["1111"], ["@..G"], [
+		{"type": "ice", "cells": [[1, 0]]},
+		{"type": "slope", "cells": [[2, 0]], "dir": "E"},
+	])
+	assert_true(pi.move(E))
+	assert_eq(pi.hero, Vector2i(1, 0), "氷で滑っても地面の坂の上には乗らない")
+
+func test_preview_action_predicts_without_mutating_state():
+	var p := _state(["0000"], ["@..G"], [{"type": "ice", "cells": [[1, 0], [2, 0]]}])
+	var pv := p.preview_action("move", E)
+	assert_true(pv["ok"])
+	assert_eq(pv["hero"], Vector2i(3, 0))
+	assert_eq(p.hero, Vector2i(0, 0), "元の局面は変わらない")
+	assert_eq(p.turn, 0)

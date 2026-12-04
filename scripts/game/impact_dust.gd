@@ -11,14 +11,16 @@ var camera: StackCamera
 var world_pos := Vector2.ZERO
 var height := 0  ## 着いた所の段
 var radius := 8.0  ## 一番広がったときの半径（ゲームの座標のpx）
+var tint := COLOR
 var _t := 0.0
 
 ## pos・h に着いた、levels 段落ちた鉄球の土ぼこり。
-func setup(cam: StackCamera, pos: Vector2, h: int, levels: int) -> void:
+func setup(cam: StackCamera, pos: Vector2, h: int, levels: int, col := COLOR) -> void:
 	camera = cam
 	world_pos = pos
 	height = h
 	radius = 6.0 + 2.0 * clampi(levels, 0, 4)
+	tint = col
 	_place()
 
 ## 0〜1（出てから消えるまで）
@@ -43,7 +45,7 @@ func _draw() -> void:
 	var k := progress()
 	var ease_out := 1.0 - (1.0 - k) * (1.0 - k)
 	var r := lerpf(3.0, radius, ease_out)
-	var c := COLOR
+	var c := tint
 	c.a = 0.85 * (1.0 - k)
 	var size := 2.0 if k < 0.4 else 1.0  # 粒ははじめ大きく、広がると小さく
 	for i in PUFFS:

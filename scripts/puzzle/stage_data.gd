@@ -18,6 +18,8 @@ var start := Vector2i.ZERO
 var start_dir := 2  # 初めの向き（0 北 1 東 2 南 3 西）
 var start_layer := 0  # 初めの床（0 地面、1 浮き足場）
 var hero_ball := true  # 初めから鉄球を持っているか
+var start_ladders := 0
+var start_ropes := 0
 var objectives: Array = ["goal"]  # "goal" 旗まで / "defeat" 敵を全員倒す
 var par := 0  # 目標ターン数
 var best := 0  # 最短の手数（tools/solve.gd が書く。目安）
@@ -52,6 +54,8 @@ static func from_dict(d: Dictionary) -> StageData:
 	s.best = int(d.get("best", 0))
 	s.theme = d.get("theme", "grass")
 	s.hero_ball = d.get("hero_ball", true)
+	s.start_ladders = clampi(int(d.get("start_ladders", 0)), 0, 3)
+	s.start_ropes = clampi(int(d.get("start_ropes", 0)), 0, 3)
 	s.start_dir = DIR_NAMES.find(d.get("start_dir", "S"))
 	var rows: Array = d.get("heights", [])
 	var objs: Array = d.get("objects", [])
@@ -92,6 +96,10 @@ func to_dict() -> Dictionary:
 		"hero_ball": hero_ball, "start_dir": DIR_NAMES[start_dir], "heights": rows, "objects": objs, "entities": ents}
 	if start_layer != 0:
 		d["start_layer"] = start_layer
+	if start_ladders > 0:
+		d["start_ladders"] = start_ladders
+	if start_ropes > 0:
+		d["start_ropes"] = start_ropes
 	if not solution.is_empty():
 		d["solution"] = solution
 	if not shard_solution.is_empty():
@@ -147,6 +155,10 @@ func kinds() -> Array:
 	var out: Array = []
 	if objectives.has("goal"):
 		out.append("flag")
+	if start_ladders > 0 and not out.has("ladder"):
+		out.append("ladder")
+	if start_ropes > 0 and not out.has("rope"):
+		out.append("rope")
 	for c in objects:
 		if objects[c] == "~" and not out.has("water"):
 			out.append("water")

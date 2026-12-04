@@ -18,6 +18,10 @@ const ENEMY_COLORS := [Color("ffd23f"), Color("5ad8ff"), Color("b6f06a"), Color(
 var board: PuzzleBoard
 var camera: StackCamera
 var _shots: Array = []  # [{from, stop, hit, z, turns, t, dur}]
+var _aim_cache_key := ""
+var _aim_cache_pv := {}
+var aim_tip := ""
+var aim_urgent := false
 
 static func enemy_color(i: int) -> Color:
 	return ENEMY_COLORS[i % ENEMY_COLORS.size()]
@@ -72,7 +76,7 @@ func _draw() -> void:
 	var chs := st.channels()
 	for k in chs.size():
 		if board.show_all or board.selected_channels.has(chs[k]):
-			_draw_links(st, chs[k], CHANNEL_COLORS[k % CHANNEL_COLORS.size()])
+			_draw_links(st, chs[k], CHANNEL_COLORS[k % CHANNEL_COLORS.size()], k)
 	for i in st.enemies.size():
 		var e: Dictionary = st.enemies[i]
 		if e["alive"] and e["kind"] == "archer" and not board.demo:
@@ -133,13 +137,34 @@ func _draw_hero_mark(_st: PuzzleState) -> void:
 	draw_colored_polygon(PackedVector2Array([tip + Vector2(0, 2.5), tip + Vector2(-2.5, -1), tip + Vector2(2.5, -1)]), Color(0.05, 0.04, 0.08, 0.9))
 	draw_colored_polygon(PackedVector2Array([tip + Vector2(0, 1.5), tip + Vector2(-1.5, -0.5), tip + Vector2(1.5, -0.5)]), col)
 
+func _preview_cached(st: PuzzleState, action: String, dir: int) -> Dictionary:
+	var k := "%d|%s|%d|%d|%d|%s|%d" % [st.turn, st.hero, st.hero_layer, st.balls_held, st.balls.size(), action, dir]
+	if k != _aim_cache_key:
+		_aim_cache_key = k
+		_aim_cache_pv = st.preview_action(action, dir)
+	return _aim_cache_pv
+
 ## カーソルの下のマス（クリックで何が起きるか）。鉄球は落ちる高さに、倒せる敵がいれば赤く。
+## 坂・磁石・ジャンプ台・ワープ床・氷・箱押しの先と、歩けないマスの印も描く。
 func _draw_aim(st: PuzzleState) -> void:
+	aim_tip = ""
+	aim_urgent = false
 	if board.demo or st.result != PuzzleState.Result.PLAYING or board.busy():
 		return
-	var c := board.aim_cell(get_local_mouse_position())
+	var mouse := get_local_mouse_position()
+	var c := board.aim_cell(mouse)
 	var act := board.click_action(c)
 	if act.is_empty():
+		var under := board.cell_under(mouse, false)
+		var pair := st.teleport_pair(under)
+		if pair != PuzzleState.NO_CELL and st.in_bounds(under):
+			aim_tip = "ワープ床（乗ると対のマスへ）"
+			var p0 := _pt(under, st.height(under) + 0.15)
+			var p1 := _pt(pair, st.height(pair) + 0.15)
+			draw_line(p0, p1, Color(0.65, 0.9, 1.0, 0.55), 0.75)
+			var poly_p := _cell_poly(pair, st.height(pair) + 0.02, 0.8)
+			poly_p.append(poly_p[0])
+			draw_polyline(poly_p, Color(0.65, 0.9, 1.0, 0.85), 0.75)
 		return
 	var col := AIM
 	var h := float(st.height(c))
@@ -147,20 +172,90 @@ func _draw_aim(st: PuzzleState) -> void:
 		"drop":
 			var t := st.drop_target(act[1])
 			h = st.floor_height(t["cell"], t["layer"])
-			col = Color(0.6, 0.8, 1.0, 0.8)
-			if t["kill"] >= 0:
-				col = Color(1.0, 0.5, 0.3, 0.9)
+			col = Color(0.6, 0.8, 1.0, 0.85)
+			var pv := _preview_cached(st, "drop", act[1])
+			var hit_enemy: bool = t["kill"] >= 0
+			if pv.get("ok", false):
+				var ball_col := Color(0.65, 0.85, 1.0, 0.9)
+				for ev in pv["events"]:
+					if ev["t"] == "boss_hit" or (ev["t"] == "enemy_die" and ev.get("by", "") == "ball"):
+						hit_enemy = true
+				for ev in pv["events"]:
+					if ev["t"] == "ball_roll":
+						var p0 := _pt(ev["from"], float(ev["z0"]) + 0.25)
+						var p1 := _pt(ev["to"], float(ev["z1"]) + 0.25)
+						var rc := Color(1.0, 0.5, 0.3, 0.95) if hit_enemy else ball_col
+						_arrow(p0, p1, rc, 0.75)
+						var rpoly := _cell_poly(ev["to"], float(ev["z1"]) + 0.03, 0.75)
+						rpoly.append(rpoly[0])
+						draw_polyline(rpoly, rc, 0.75)
+					elif ev["t"] == "shell":
+						var sp := _pt(ev["cell"], h + 0.3)
+						draw_arc(sp, 3.5, 0.0, TAU, 12, Color(1.0, 0.85, 0.35, 0.9), 0.75)
+			if hit_enemy:
+				col = Color(1.0, 0.5, 0.3, 0.95)
+			aim_tip = ("真下に鉄球を落とす" if act[1] == -1 else "鉄球を落とす") + ("（倒せる！）" if hit_enemy else "")
+			aim_urgent = hit_enemy
 		"ladder":
-			col = Color(0.9, 0.75, 0.4, 0.8)
+			col = Color(0.9, 0.75, 0.4, 0.85)
+			var ldz := (st.height(c) - st.hero_z()) if st.in_bounds(c) and st.height(c) >= 0 else 0
+			aim_tip = "はしごを掛ける（%+d段）" % ldz if ldz != 0 else "はしごを掛ける"
+		"rope":
+			col = Color(0.95, 0.82, 0.45, 0.9)
+			var rdz := roundi(h) - st.hero_z()
+			aim_tip = "縄で向こう側へ渡る（%+d段）" % rdz if rdz != 0 else "縄で向こう側へ渡る"
+			_arrow(_pt(st.hero, st.hero_z() + 0.4), _pt(c, h + 0.4), col, 0.75)
 		"move":
 			if not st.can_move(act[1]):
+				var why := st.block_reason(act[1])
+				aim_tip = why if why != "" else "通れない"
+				if st.in_bounds(c) and st.height(c) >= 0:
+					var bdz := st.floor_height(c, 0) - st.hero_z()
+					if bdz != 0 and not aim_tip.contains("段"):
+						aim_tip += "（%+d段）" % bdz
+					var bc := Color(1.0, 0.35, 0.3, 0.75)
+					var bpoly := _cell_poly(c, float(st.height(c)) + 0.02, 0.8)
+					bpoly.append(bpoly[0])
+					draw_polyline(bpoly, bc, 0.5)
+					var mid := _pt(c, float(st.height(c)) + 0.05)
+					draw_line(mid + Vector2(-2.0, -2.0), mid + Vector2(2.0, 2.0), bc, 0.75)
+					draw_line(mid + Vector2(-2.0, 2.0), mid + Vector2(2.0, -2.0), bc, 0.75)
+				aim_urgent = true
 				return
 			var layer := st.floor_to(c, st.hero_z(), PuzzleState.CLIMB, PuzzleState.DROP)
 			if layer >= 0:
 				h = st.floor_height(c, layer)
+			var pv := _preview_cached(st, "move", act[1])
+			if pv.get("ok", false):
+				for ev in pv["events"]:
+					if ev["t"] == "crate":
+						var crush: bool = ev.get("crush", -1) >= 0
+						var ccol := Color(1.0, 0.5, 0.3, 0.9) if crush else Color(0.95, 0.8, 0.45, 0.85)
+						_arrow(_pt(ev["from"], float(ev["z0"])), _pt(ev["to"], float(ev["z1"]) + 0.2), ccol, 0.75)
+						aim_tip = "木の箱を押す" + ("（下の敵を倒す！）" if crush else "")
+						aim_urgent = crush
+					elif ev["t"] == "spring" or ev["t"] == "teleport" or (ev["t"] == "hero" and ev.get("kind", "") == "slide"):
+						var scol := Color(0.65, 0.92, 1.0, 0.9) if ev["t"] == "teleport" else Color(1.0, 0.88, 0.45, 0.9)
+						_arrow(_pt(ev["from"], float(ev["z0"]) + 0.25), _pt(ev["to"], float(ev["z1"]) + 0.25), scol, 0.75)
+						if aim_tip == "":
+							aim_tip = "ワープ床で移動" if ev["t"] == "teleport" else ("ジャンプ台で2マス先へ跳ぶ" if ev["t"] == "spring" else "氷の上をすべる")
+				if pv["hero"] != c:
+					var epoly := _cell_poly(pv["hero"], float(pv["hero_z"]) + 0.03, 0.8)
+					epoly.append(epoly[0])
+					draw_polyline(epoly, Color(0.75, 0.95, 1.0, 0.85), 0.75)
+				if pv["result"] == PuzzleState.Result.DEAD and pv["dead_reason"] == "trapped":
+					col = Color(1.0, 0.25, 0.2, 0.95)
+					aim_tip = "注意：閉じる門に挟まれる！"
+					aim_urgent = true
+			var mdz := roundi(h) - st.hero_z()
+			if mdz != 0 and not aim_urgent:
+				if aim_tip == "":
+					aim_tip = "登る（+%d段）" % mdz if mdz > 0 else "降りる（%d段）" % mdz
+				elif not aim_tip.contains("段"):
+					aim_tip += "（%+d段）" % mdz
 	var poly := _cell_poly(c, h, 0.85)
 	poly.append(poly[0])
-	draw_polyline(poly, col, 0.5)
+	draw_polyline(poly, col, 0.75)
 
 ## 歩く敵（スライム・イノシシ）のこれからの動き。
 func _draw_routes(st: PuzzleState, list: Array) -> void:
@@ -263,7 +358,7 @@ static func _lane_id(s: Dictionary) -> String:
 	return "%d:%d" % [s["i"], int(_less(s["a"], s["b"]))]
 
 ## 仕掛けのつながり（ダブルクリック・Tab）：押し板・水晶から、門・動く床へ、チャンネルの色の点線。
-func _draw_links(st: PuzzleState, ch: String, col: Color) -> void:
+func _draw_links(st: PuzzleState, ch: String, col: Color, idx := 0) -> void:
 	var m := st.channel_members(ch)
 	var t := Time.get_ticks_msec() / 400.0
 	for a: Vector2i in m["from"]:
@@ -277,10 +372,15 @@ func _draw_links(st: PuzzleState, ch: String, col: Color) -> void:
 				if q <= 1.0:
 					draw_circle(pa.lerp(pb, q), 1.3, Color(0.05, 0.04, 0.08, 0.85))
 					draw_circle(pa.lerp(pb, q), 0.9, col)
+	var pips := 1 + (idx % 4)
 	for c: Vector2i in m["from"] + m["to"]:
 		var poly := _cell_poly(c, st.height(c) + 0.05, 0.9)
 		poly.append(poly[0])
 		draw_polyline(poly, col, 1.0)
+		for p_i in pips:
+			var mp := poly[0] + Vector2((p_i - (pips - 1) * 0.5) * 2.4, -1.5)
+			draw_circle(mp, 1.3, Color(0.05, 0.04, 0.08, 0.9))
+			draw_circle(mp, 0.85, col)
 
 ## 射手の頭の上の丸：period の数だけ黒丸を並べ、今のターンの所が赤い。赤が右の端に来た次のターンに撃つ。
 func _draw_archer_timer(st: PuzzleState, i: int) -> void:

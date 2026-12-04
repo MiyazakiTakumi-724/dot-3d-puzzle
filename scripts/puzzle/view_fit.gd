@@ -5,8 +5,8 @@ extends RefCounted
 
 ## 1倍で収まる陸の辺のマスの数（7×7 までは1倍。前の「近く」と同じ）
 const FIT_CELLS := 7.0
-## これより小さくはしない（前の「全体」と同じ）
-const MIN_ZOOM := 0.5
+## これより小さくはしない（15×15 まで全体が収まる倍率）
+const MIN_ZOOM := 0.42
 
 ## 陸のマスを囲む四角（マスの座標）。陸がなければ正方形全体。
 static func land_rect(s: StageData) -> Rect2i:

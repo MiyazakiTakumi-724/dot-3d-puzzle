@@ -12,19 +12,25 @@ const GLOW_SHADER := preload("res://scripts/render/glow.gdshader")
 const MAX_LIGHTS := 16
 ## 地方ごとの空気：雲の影の濃さ・明るさ（1 で暗くしない）・色・舞うもの
 const THEMES := {
-	"grass": {"clouds": 0.28, "ambient": 1.0, "tint": Color(1, 1, 1), "particles": "pollen"},
+	"grass": {"clouds": 0.28, "ambient": 1.0, "tint": Color(1, 1, 1), "particles": "pollen", "glow_color": Color(1.0, 0.85, 0.5)},
+	"hill": {"clouds": 0.22, "ambient": 1.0, "tint": Color(1.0, 0.99, 0.95), "particles": "pollen", "glow_color": Color(1.0, 0.85, 0.55)},
 	"town": {"clouds": 0.2, "ambient": 1.0, "tint": Color(1, 1, 1), "particles": "pollen"},
 	"mountain": {"clouds": 0.26, "ambient": 1.0, "tint": Color(0.96, 0.98, 1.0), "particles": "snow"},
 	"castle": {"clouds": 0.14, "ambient": 0.8, "tint": Color(0.86, 0.9, 1.0), "particles": "dust"},
-	"lava": {"clouds": 0.0, "ambient": 0.66, "tint": Color(0.95, 0.72, 0.74), "particles": "embers"},
-	"tower": {"clouds": 0.0, "ambient": 0.76, "tint": Color(0.84, 0.82, 1.0), "particles": "sparkles"},
-	"mist": {"clouds": 0.1, "ambient": 0.74, "tint": Color(0.8, 0.88, 0.96), "particles": "mist", "fog": 0.2},
+	"lava": {"clouds": 0.0, "ambient": 0.62, "tint": Color(0.96, 0.74, 0.72), "particles": "embers", "glow_color": Color(1.0, 0.54, 0.22)},
+	"tower": {"clouds": 0.0, "ambient": 0.62, "tint": Color(0.80, 0.80, 0.98), "particles": "sparkles", "glow_color": Color(1.0, 0.76, 0.36)},
+	"mist": {"clouds": 0.1, "ambient": 0.72, "tint": Color(0.78, 0.88, 0.98), "particles": "mist", "fog": 0.2, "fog_color": Color(0.68, 0.78, 0.88), "glow_color": Color(0.5, 0.86, 1.0)},
 }
 ## 舞うものの数
 const PARTICLES := 46
 
 var camera: StackCamera
 var theme := "grass"
+var board_scale := 1.0
+var focus_height := 0.0
+var cast_shadows := true
+var rich_mode := true
+var _has_occ := false
 var _rect: ColorRect
 var _mat: ShaderMaterial
 ## 光の輝き（glow.gdshader をたし算で重ねる。2026-11-26 の4回目の直し）
@@ -70,32 +76,63 @@ func set_theme(t: String) -> void:
 	_mat.set_shader_parameter("ambient", c["ambient"])
 	var tint: Color = c["tint"]
 	_mat.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
-	_glow_mat.set_shader_parameter("fog", float(c.get("fog", 0.0)))
+	_glow_mat.set_shader_parameter("fog", float(c.get("fog", 0.0)) if rich_mode else 0.0)
+	var fc: Color = c.get("fog_color", Color(0.62, 0.68, 0.74))
+	_glow_mat.set_shader_parameter("fog_color", Vector3(fc.r, fc.g, fc.b))
+	var gc: Color = c.get("glow_color", Color(1.0, 0.62, 0.28))
+	_glow_mat.set_shader_parameter("glow_color", Vector3(gc.r, gc.g, gc.b))
 	_motes.start(c["particles"])
+
+func set_quality(rich: bool) -> void:
+	rich_mode = rich
+	cast_shadows = rich
+	if _motes:
+		_motes.visible = rich
+	if _glow_mat:
+		var c := config(theme)
+		_glow_mat.set_shader_parameter("fog", float(c.get("fog", 0.0)) if rich else 0.0)
+	if _mat:
+		_mat.set_shader_parameter("has_occ", _has_occ and cast_shadows)
+
+func set_occluder_map(tex: Texture2D, map_size: Vector2, height_range := 16.0) -> void:
+	_has_occ = tex != null
+	if _mat == null:
+		return
+	_mat.set_shader_parameter("occ_tex", tex)
+	_mat.set_shader_parameter("area_cells", map_size)
+	_mat.set_shader_parameter("height_range", height_range)
+	_mat.set_shader_parameter("has_occ", _has_occ and cast_shadows)
 
 ## 暗い地方か（明かりが意味を持つ）。
 func is_dark() -> bool:
 	return float(config(theme)["ambient"]) < 1.0
 
-## 明かり：[ワールドの位置, 高さのpx, 半径のpx, 強さ, (輝き)] の並び。画面の外のものは使わない。
+## 明かり：[ワールドの位置, 高さのpx, 半径のpx, 強さ, (輝き), (世界の高さ段)] の並び。画面の外のものは使わない。
 ## 輝き（0〜1、なければ1）は、明かりのまわりをほんのり光らせる強さ（主人公のまわりの明かりは 0）。
 func set_lights(list: Array) -> void:
 	var packed: Array[Vector4] = []
+	var worlds: Array[Vector4] = []
 	var glows := PackedFloat32Array()
 	for l in list:
 		if packed.size() >= MAX_LIGHTS:
 			break
-		var p: Vector2 = camera.world_to_screen(l[0], l[1])
-		var r: float = l[2]
+		var wpos: Vector2 = l[0]
+		var hpx: float = l[1]
+		var p: Vector2 = StackCamera.SCREEN_CENTER + (camera.world_to_screen(wpos, hpx) - StackCamera.SCREEN_CENTER) * board_scale
+		var r: float = float(l[2]) * board_scale
 		if p.x < -r or p.y < -r or p.x > 320.0 + r or p.y > 180.0 + r:
 			continue
 		packed.append(Vector4(p.x, p.y, r, l[3]))
+		var wz := float(l[5]) if l.size() > 5 else (hpx / float(StackSprite.LEVEL_PX))
+		worlds.append(Vector4(wpos.x / float(HeightMap.CELL_PX), wpos.y / float(HeightMap.CELL_PX), wz, r))
 		glows.append(float(l[4]) if l.size() > 4 else 1.0)
 	var n := packed.size()
 	while packed.size() < MAX_LIGHTS:
 		packed.append(Vector4.ZERO)
+		worlds.append(Vector4.ZERO)
 		glows.append(0.0)
 	_mat.set_shader_parameter("lights", packed)
+	_mat.set_shader_parameter("light_worlds", worlds)
 	_mat.set_shader_parameter("light_count", n)
 	_glow_mat.set_shader_parameter("lights", packed)
 	_glow_mat.set_shader_parameter("glows", glows)
@@ -105,16 +142,23 @@ func _process(delta: float) -> void:
 	_time += delta
 	if camera == null:
 		return
+	_motes.scale_factor = board_scale
 	_mat.set_shader_parameter("focus", camera.focus)
 	_mat.set_shader_parameter("angle", camera.angle)
+	_mat.set_shader_parameter("cam_scale", board_scale)
+	_mat.set_shader_parameter("focus_height", focus_height)
+	_mat.set_shader_parameter("has_occ", _has_occ and cast_shadows)
 	_mat.set_shader_parameter("time", _time)
 	_glow_mat.set_shader_parameter("focus", camera.focus)
 	_glow_mat.set_shader_parameter("angle", camera.angle)
+	_glow_mat.set_shader_parameter("cam_scale", board_scale)
+	_glow_mat.set_shader_parameter("focus_height", focus_height)
 	_glow_mat.set_shader_parameter("time", _time)
 
 ## 舞うもの。ワールドの点として持ち、カメラに合わせて画面に描く（カメラを回すと一緒に回る）。
 class Motes extends Node2D:
 	var camera: StackCamera
+	var scale_factor := 1.0
 	var kind := ""
 	var _pts: Array = []  # [ワールドの位置, 高さのpx, 速さ, ゆれの位相]
 	var _rng := RandomNumberGenerator.new()
@@ -167,7 +211,7 @@ class Motes extends Node2D:
 			return
 		var w := 1.0 / StackCamera.PIXEL_SCALE
 		for p in _pts:
-			var s: Vector2 = camera.world_to_screen(p[0], camera.focus_height + p[1])
+			var s: Vector2 = StackCamera.SCREEN_CENTER + (camera.world_to_screen(p[0], camera.focus_height + p[1]) - StackCamera.SCREEN_CENTER) * scale_factor
 			var c := Color(1, 1, 1, 0.8)
 			var size := w
 			match kind:

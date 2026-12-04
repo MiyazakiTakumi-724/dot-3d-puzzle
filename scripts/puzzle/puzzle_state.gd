@@ -91,6 +91,8 @@ static func create(s: StageData) -> PuzzleState:
 	p.hero = s.start
 	p.facing = s.start_dir
 	p.balls_held = 1 if s.hero_ball else 0
+	p.ladders_held = s.start_ladders
+	p.ropes_held = s.start_ropes
 	var later: Array = []
 	for e in s.entities:
 		match e["type"]:
@@ -316,7 +318,7 @@ func lift_info(c: Vector2i) -> Dictionary:
 func teleport_pair(c: Vector2i) -> Vector2i:
 	return _teleports.get(c, NO_CELL)
 
-## マス c にある仕掛けのチャンネル（押し板・水晶・門・動く床）。なければ ""。
+## マス c にある仕掛けのチャンネル（押し板・水晶・門・動く床・磁石）。なければ ""。
 func channel_at(c: Vector2i) -> String:
 	if _plates.has(c):
 		return _plates[c]
@@ -326,9 +328,11 @@ func channel_at(c: Vector2i) -> String:
 		return _gates[c]["channel"]
 	if _lifts.has(c):
 		return _lifts[c]["channel"]
+	if _magnets.has(c):
+		return _magnets[c]
 	return ""
 
-## チャンネルにつながる仕掛け：{"from": [押し板・水晶のマス], "to": [門・動く床のマス]}。
+## チャンネルにつながる仕掛け：{"from": [押し板・水晶のマス], "to": [門・動く床・磁石のマス]}。
 func channel_members(ch: String) -> Dictionary:
 	var src: Array = []
 	var dst: Array = []
@@ -344,6 +348,9 @@ func channel_members(ch: String) -> Dictionary:
 	for c in _lifts:
 		if _lifts[c]["channel"] == ch:
 			dst.append(c)
+	for c in _magnets:
+		if _magnets[c] == ch:
+			dst.append(c)
 	return {"from": src, "to": dst}
 
 ## ステージにあるチャンネル（名前の順）。
@@ -355,6 +362,10 @@ func channels() -> Array:
 	for d in [_gates, _lifts]:
 		for c in d:
 			out[d[c]["channel"]] = true
+	for c in _magnets:
+		var ch: String = _magnets[c]
+		if ch != "":
+			out[ch] = true
 	var keys := out.keys()
 	keys.sort()
 	return keys
@@ -449,6 +460,21 @@ func floor_to(c: Vector2i, z: int, up: int, down: int) -> int:
 			best_h = f
 	return best
 
+## 主人公や影が立てる床（地面の坂はすべるので除く）。
+func _stand_floor_to(c: Vector2i, z: int, up: int, down: int) -> int:
+	var best := -1
+	var best_h := -999
+	for layer in [0, 1]:
+		if layer == 0 and _slopes.has(c):
+			continue
+		if not floor_ok(c, layer):
+			continue
+		var f := floor_height(c, layer)
+		if f - z <= up and z - f <= down and f > best_h:
+			best = layer
+			best_h = f
+	return best
+
 func enemy_at(c: Vector2i, layer: int) -> int:
 	for i in enemies.size():
 		var e: Dictionary = enemies[i]
@@ -513,11 +539,9 @@ func face(dir: int) -> void:
 ## 歩いた先の床（-1 なら歩けない）。はしごがあれば段差を問わず地面へ。
 func _move_layer(dir: int) -> int:
 	var to: Vector2i = hero + DIRS[dir]
-	if _slopes.has(to) and platform_height(to) < 0:
-		return -1  # 坂はすべって歩けない（鉄球を転がすだけ）
-	if hero_layer == 0 and has_ladder(hero, to) and ground_ok(to):
+	if hero_layer == 0 and has_ladder(hero, to) and ground_ok(to) and not _slopes.has(to):
 		return 0
-	return floor_to(to, hero_z(), CLIMB, DROP)
+	return _stand_floor_to(to, hero_z(), CLIMB, DROP)
 
 ## 押せる箱か（同じ高さの地面にある箱で、向こうへ動かせる）。動かせるなら箱が落ちる先の情報を返す。
 func _crate_push(dir: int) -> Dictionary:
@@ -917,7 +941,7 @@ func _arrive(dir: int, chain: bool) -> void:
 			_arrive(dir, false)
 	elif _springs.has(hero):
 		var land: Vector2i = hero + DIRS[dir] * SPRING_DIST
-		var layer := floor_to(land, hero_z(), SPRING_UP, DROP) if in_bounds(land) else -1
+		var layer := _stand_floor_to(land, hero_z(), SPRING_UP, DROP) if in_bounds(land) else -1
 		if layer >= 0:
 			var from := hero
 			var z0 := hero_z()
@@ -935,7 +959,7 @@ func _slide(dir: int) -> void:
 		var to: Vector2i = hero + DIRS[dir]
 		if crates.has(to) and height(to) - 1 == hero_z():
 			return  # 箱にぶつかって止まる
-		var layer := floor_to(to, hero_z(), 0, DROP)  # 滑っている間は登れない
+		var layer := _stand_floor_to(to, hero_z(), 0, DROP)  # 滑っている間は登れない
 		if layer < 0:
 			return
 		var from := hero
@@ -1196,9 +1220,9 @@ func _shadow_to(i: int, hero_dir: int) -> Array:
 	var dir := (hero_dir + 2) % 4 if e.get("mirror", false) else hero_dir
 	var from: Vector2i = e["cell"]
 	var to: Vector2i = from + DIRS[dir]
-	if not in_bounds(to) or _slopes.has(to):
+	if not in_bounds(to):
 		return []
-	var layer := floor_to(to, floor_height(from, e["layer"]), CLIMB, DROP)
+	var layer := _stand_floor_to(to, floor_height(from, e["layer"]), CLIMB, DROP)
 	if layer < 0 or _ball_at(to, layer):
 		return []
 	var other := enemy_at(to, layer)
@@ -1305,3 +1329,29 @@ func preview(i: int, n: int) -> Array:
 			out.append({"cell": e["cell"], "layer": e["layer"], "alive": e["alive"]})
 		p.result = Result.PLAYING
 	return out
+
+## 行動を試した結果を写しで調べる（ホバー時の軌道プレビュー用）。
+func preview_action(action: String, dir: int) -> Dictionary:
+	var p := clone()
+	if not p.act(action, dir, -1):
+		return {"ok": false}
+	return {"ok": true, "events": p.events, "hero": p.hero, "hero_layer": p.hero_layer, "hero_z": p.hero_z(),
+		"result": p.result, "dead_reason": p.dead_reason}
+
+## 確実に詰んでいる状態（動ける手が一切ない・倒す手段がすべて失われた）なら短い理由を返す。
+func softlock_hint() -> String:
+	if result != Result.PLAYING or turn <= 0:
+		return ""
+	var has_act := can_descend() or can_drop(-1)
+	if not has_act:
+		for d in 4:
+			if can_move(d) or can_drop(d) or can_ladder(d) or can_rope(d):
+				has_act = true
+				break
+	if not has_act:
+		return "動ける手がなくなった"
+	if stage.objectives.has("defeat") and alive_count() > 0:
+		var hazards := enemies.any(func(e): return e["alive"] and e["kind"] in ["archer", "boar"])
+		if not has_ball and balls.is_empty() and crates.is_empty() and not hazards:
+			return "敵を倒す手段がなくなった"
+	return ""

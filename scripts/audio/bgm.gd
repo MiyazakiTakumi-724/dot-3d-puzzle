@@ -43,13 +43,18 @@ func play(track: String) -> void:
 func warm(names: Array) -> void:
 	_warm = names.duplicate()
 
-## ステージで鳴らす曲：ぬしの面は boss、ほかは地方の曲。
+## ステージで鳴らす曲：ぬしの面は boss、ほかは地方の曲（カスタムは stage.theme の曲）。
 ## 最後のぬし（闇の王の影）は last。
 static func track_for(id: String, stage: StageData) -> String:
 	for e in stage.entities:
 		if e.get("boss", false):
 			return "last" if e.get("type", "") == "shadow" else "boss"
-	return region_track(Regions.region_of(id))
+	var r := Regions.region_of(id)
+	if r < 0 and stage.theme != "":
+		const THEME_TRACKS := {"grass": "grass", "hill": "hill", "mist": "mist", "lava": "lava", "tower": "tower"}
+		if THEME_TRACKS.has(stage.theme):
+			return THEME_TRACKS[stage.theme]
+	return region_track(r)
 
 ## 地方の曲（地方がなければ草原）。
 static func region_track(r: int) -> String:
@@ -118,7 +123,7 @@ func _process(delta: float) -> void:
 			if p.playing:
 				p.stop()
 			_names[k] = ""
-		p.volume_db = LEVEL_DB[level] + linear_to_db(maxf(0.0001, _amp[k]))
+		p.volume_db = LEVEL_DB[clampi(level, 0, LEVEL_DB.size() - 1)] + linear_to_db(maxf(0.0001, _amp[k]))
 
 func _exit_tree() -> void:
 	if _task >= 0:

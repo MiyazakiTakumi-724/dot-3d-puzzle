@@ -83,3 +83,48 @@ func test_pointing_at_a_neighbor_hidden_by_a_far_tree_aims_at_the_neighbor():
 	assert_eq(board.cell_under(at), Vector2i(1, 3), "見えているのは手前の木")
 	var c: Vector2i = board.aim_cell(at)
 	assert_eq(c, Vector2i(1, 2), "となりの南のマス")
+
+func test_restart_is_undoable_and_reset_clears_history():
+	var s := StageData.load_file("res://stages/01.json")
+	board.setup(camera, s)
+	var start := board.state.hero
+	board.try_action("move", 2)
+	var moved := board.state.hero
+	assert_ne(moved, start)
+	board.restart(true)
+	assert_eq(board.state.turn, 0)
+	assert_eq(board.state.hero, start)
+	assert_true(board.undo(), "やり直しは1手戻すで戻せる")
+	assert_eq(board.state.turn, 1)
+	assert_eq(board.state.hero, moved)
+	board.restart(false)
+	assert_false(board.undo(), "最初からの初期化では履歴を残さない")
+
+func test_camera_sensitivity_scales_mouse_drag():
+	var ev := InputEventMouseMotion.new()
+	ev.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	ev.relative = Vector2(50.0, 0.0)
+	camera.angle = 0.0
+	camera.sensitivity = 0.5
+	camera._unhandled_input(ev)
+	var a_slow := camera.angle
+	camera.angle = 0.0
+	camera.sensitivity = 2.0
+	camera._unhandled_input(ev)
+	var a_fast := camera.angle
+	assert_almost_eq(a_fast, a_slow * 4.0, 0.001)
+
+func test_move_log_lights_and_occluder_texture():
+	var s := StageData.load_file("res://stages/45.json")
+	board.setup(camera, s)
+	assert_not_null(board.occluder_texture())
+	var dark_lights := board.lights(true)
+	assert_gt(dark_lights.size(), 1, "塔の面では光源リストが生成される")
+	assert_eq(board.move_log, [])
+	for d in 4:
+		if board.state.can_move(d):
+			board.try_action("move", d)
+			break
+	assert_eq(board.move_log.size(), 1)
+	board.undo()
+	assert_eq(board.move_log.size(), 0)

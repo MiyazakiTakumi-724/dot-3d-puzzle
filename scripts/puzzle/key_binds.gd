@@ -17,13 +17,16 @@ const ACTIONS := [
 	["move_left", "左へ歩く", [KEY_A, KEY_LEFT]],
 	["move_right", "右へ歩く", [KEY_D, KEY_RIGHT]],
 	["drop", "鉄球を落とす", [KEY_SPACE]],
+	["drop_down", "真下に落とす", [KEY_Q]],
 	["undo", "1手戻す", [KEY_X, KEY_BACKSPACE]],
 	["retry", "やり直す", [KEY_R]],
 	["ladder", "はしごを掛ける", [KEY_F]],
 	["rope", "縄で渡る", [KEY_G]],
 	["descend", "足場を降りる", [KEY_C]],
-	["routes", "全員の動き", [KEY_TAB]],
+	["routes", "敵・仕掛け表示", [KEY_TAB]],
 	["view", "近く／全体", [KEY_V]],
+	["cam_left", "カメラ左回転", [KEY_1]],
+	["cam_right", "カメラ右回転", [KEY_2]],
 	["points", "ポイント", [KEY_Z]],
 	["hint", "ヒント", [KEY_H]],
 	["controls", "操作", [KEY_E]],
@@ -41,6 +44,8 @@ const PAD_BUTTONS := {
 	"drop": [JOY_BUTTON_A],
 	"undo": [JOY_BUTTON_B],
 	"routes": [JOY_BUTTON_Y],
+	"cam_left": [JOY_BUTTON_LEFT_SHOULDER],
+	"cam_right": [JOY_BUTTON_RIGHT_SHOULDER],
 	"retry": [JOY_BUTTON_BACK],
 	"points": [JOY_BUTTON_RIGHT_STICK],
 	"hint": [JOY_BUTTON_LEFT_STICK],
@@ -181,9 +186,9 @@ func apply() -> void:
 			InputMap.action_add_event(a, jm)
 
 ## event が歩くキーなら、画面の向き（上キー＝Vector2.UP）。ちがえば ZERO。
-static func move_dir(event: InputEvent) -> Vector2:
+static func move_dir(event: InputEvent, allow_echo := false) -> Vector2:
 	for a in MOVES:
-		if event_is(event, a):
+		if event_is(event, a, allow_echo):
 			return MOVES[a]
 	return Vector2.ZERO
 
@@ -198,12 +203,12 @@ static func pressed(action: String) -> bool:
 					return true
 	return false
 
-## event がその動作を押したところか（くり返しは数えない）。スティックの傾きは歩くためだけに使い、ここでは数えない
+## event がその動作を押したところか。スティックの傾きは歩くためだけに使い、ここでは数えない
 ## （傾けている間ずっと届くので、メニューが流れてしまう）。
-static func event_is(event: InputEvent, action: String) -> bool:
+static func event_is(event: InputEvent, action: String, allow_echo := false) -> bool:
 	if event is InputEventJoypadMotion:
 		return false
-	return InputMap.has_action(action) and event.is_action_pressed(action, false)
+	return InputMap.has_action(action) and event.is_action_pressed(action, allow_echo)
 
 ## 画面に出す、その動作の1つめのキーの名前（例「F」）。
 static func label(action: String) -> String:
@@ -243,5 +248,13 @@ static func key_name(key: int) -> String:
 			return "Tab"
 		KEY_BACKSPACE:
 			return "BS"
+		KEY_COMMA:
+			return ","
+		KEY_PERIOD:
+			return "."
+		KEY_BRACKETLEFT:
+			return "["
+		KEY_BRACKETRIGHT:
+			return "]"
 	var s := OS.get_keycode_string(key)
 	return s.substr(0, 6) if s != "" else "?"

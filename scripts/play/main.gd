@@ -10,6 +10,7 @@ extends Node2D
 ## 広い面は陸に合わせた大きさ（ViewFit）、キーは割り当て（KeyBinds）で読み、ゲームパッドでも遊べる（_pad_input）。
 
 var camera: StackCamera
+var atmo: Atmosphere
 var board: PuzzleBoard
 var hud: PuzzleHud
 var menus: PuzzleMenus
@@ -53,7 +54,7 @@ const HUD_SHIFT := 7.0
 
 ## 「全体」の倍率：陸にちょうど収まる大きさ。作る画面は正方形全体を半分で。
 func _far_zoom() -> float:
-	return 0.5 if mode == "edit" else ViewFit.far_zoom(board.stage)
+	return minf(0.5, ViewFit.far_zoom(board.stage)) if mode == "edit" else ViewFit.far_zoom(board.stage)
 
 func set_zoom(near: bool) -> void:
 	if near == zoomed_in:
@@ -75,7 +76,7 @@ func _ready() -> void:
 	camera.key_turn = false  # パズルではカメラは右ドラッグだけで回す
 	add_child(camera)
 	Terrain.add_background(self)
-	var atmo := Atmosphere.new()
+	atmo = Atmosphere.new()
 	add_child(atmo)
 	atmo.setup(camera)
 	board = PuzzleBoard.new()
@@ -90,6 +91,10 @@ func _ready() -> void:
 	hud.menu_pressed.connect(_to_menu)
 	hud.hint_pressed.connect(func(): hud.toggle_info("hint"))
 	hud.demo_pressed.connect(start_demo)
+	hud.controls_pressed.connect(func(): hud.toggle_info("controls"))
+	hud.points_pressed.connect(func(): hud.toggle_info("points"))
+	hud.cam_left_pressed.connect(func(): _turn_camera(1.0))
+	hud.cam_right_pressed.connect(func(): _turn_camera(-1.0))
 	board.blocked.connect(func(why: String): hud.say(why, board.hero_hud_pos()))
 	board.praised.connect(func(t: String): hud.praise(t); Sfx.play("skill"))
 	stage_ids = Regions.all_ids()
@@ -111,6 +116,7 @@ func _ready() -> void:
 	editor.test_requested.connect(_test_custom)
 	editor.saved.connect(func(): show_menu("custom"))
 	editor.closed.connect(func(): show_menu("custom"))
+	editor.cam_turn.connect(_turn_camera)
 	menus.settings_changed.connect(_on_settings)
 	StackCamera.apply_pixel_scale(self)
 	PuzzleBoard.warm_models()
@@ -136,6 +142,16 @@ func _on_settings(save := true) -> void:
 	progress.keys.apply()
 	Sfx.level = progress.sfx
 	Bgm.level = progress.bgm
+	PuzzleBoard.speed_scale = 0.45 if progress.anim_speed == 1 else 1.0
+	var rich := progress.gfx_quality == 1
+	var gfx_changed := PuzzleBoard.rich_graphics != rich
+	PuzzleBoard.rich_graphics = rich
+	if atmo:
+		atmo.set_quality(rich)
+	if gfx_changed and board and board.state != null:
+		board.refresh_graphics()
+		_sync_atmo()
+	camera.sensitivity = Progress.camera_sensitivity_scale(progress.cam_sens)
 	if can_change_window():
 		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if progress.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != want:
@@ -177,33 +193,58 @@ func _load_stage(i: int, show_points := false) -> void:
 	camera.angle = 0.0
 	camera.focus = board.center()
 	camera.focus_height = 8.0
-	hud.show_stage(Regions.label(stage_ids[i]), s, show_points)
+	var id: String = stage_ids[i]
+	var shard_status := ""
+	if s.kinds().has("shard") and not Regions.is_hidden(id):
+		shard_status = "got" if progress.shards.has(id) else "need"
+	hud.show_stage(Regions.label(id), s, show_points, shard_status)
 	hud.menu_label = "ステージを選ぶ"
 	hud.set_back("")
 	hud.set_hint_ready(help.ready(), _has_demo())
 	hud.update_state(board.state)
+	_sync_atmo()
+
+func _sync_atmo() -> void:
+	if atmo == null or board == null or board.stage == null:
+		return
+	var t := board.stage.theme if board.stage.theme in Atmosphere.THEMES else "grass"
+	atmo.set_theme(t)
+	var tex := board.occluder_texture()
+	if tex != null:
+		atmo.set_occluder_map(tex, board.map_size_vec(), ShadowMap.HEIGHT_RANGE)
 
 ## お手本を見せられるか（最短の手順が入っている本編の面）。
 func _has_demo() -> bool:
-	return mode == "" and not board.stage.solution.is_empty()
+	return mode in ["", "custom"] and not board.stage.solution.is_empty()
 
 func start_stage(i: int) -> void:
 	mode = ""
-	var s := StageData.load_file("res://stages/%s.json" % stage_ids[i])
+	var id: String = stage_ids[i]
+	var s := StageData.load_file("res://stages/%s.json" % id)
 	var fresh := progress.new_kinds(s.kinds())
 	progress.mark_seen(s.kinds())
-	if not _screenshot_mode() and not fresh.is_empty():
+	var r := Regions.region_of(id)
+	var intro_new := r >= 0 and not progress.flags.has("intro_%d" % r) and not _screenshot_mode()
+	if intro_new:
+		progress.flags["intro_%d" % r] = true
+	if not _screenshot_mode() and (not fresh.is_empty() or intro_new):
 		progress.save_file()
 	# ポイントを初めに出す：新しいものが出るステージと、まだクリアしていないはじめの5面
-	var tutorial := i < 5 and not progress.cleared(stage_ids[i])
-	_load_stage(i, (not fresh.is_empty() or tutorial) and not _screenshot_mode())
+	var tutorial := i < 5 and not progress.cleared(id)
+	var show_pts := (not fresh.is_empty() or tutorial) and not _screenshot_mode()
+	_load_stage(i, show_pts and not intro_new)
+	if intro_new:
+		var msg := Memories.intro(r)
+		if show_pts and s.points != "":
+			msg += "\n\n【ポイント】" + s.points
+		hud.show_intro(Regions.LIST[r]["name"], msg)
 	board.demo = false
 	camera.angle = -PI / 8  # 少し斜めから（向きが分かりやすい）
 	menus.close()
 	hud.visible = true
 	zoomed_in = not near_default(board.stage)
 	set_zoom(near_default(board.stage))
-	_music(Bgm.track_for(stage_ids[i], board.stage))
+	_music(Bgm.track_for(id, board.stage))
 	Sfx.play("ui_open")
 
 ## はじめの画面（page：title・stages・codex・settings）。後ろで1面の箱庭を回す。
@@ -220,10 +261,17 @@ func show_menu(page := "title") -> void:
 	_stop_demo(false)
 	menus.region = maxi(0, Regions.region_of(stage_ids[current]))
 	menus.open(page)
+	_sync_atmo()
 	_music("ending" if page == "ending" else "title")
 
 func _on_changed() -> void:
 	hud.update_state(board.state)
+	hud.set_can_undo(not board.history.is_empty())
+	var sl_hint := ""
+	if not demo_on and mode != "edit" and board.state.result == PuzzleState.Result.PLAYING:
+		sl_hint = board.state.softlock_hint()
+	hud.set_softlock_tip(sl_hint)
+	_sync_atmo()
 	if board.state.turn > 0:
 		hud.hide_info()
 	if not board.state.result == PuzzleState.Result.PLAYING:
@@ -240,9 +288,13 @@ func _on_finished(result: int) -> void:
 	if result == PuzzleState.Result.CLEARED:
 		help.reset()
 		if mode == "test":
-			editor.on_cleared(st.turn)
+			editor.on_cleared(st.turn, board.move_log)
+			var note := "作った人の最短として記録した"
+			var solved := PuzzleSolver.solve(editor.edit.stage(), 50000)
+			if solved["turns"] > 0 and solved["turns"] < st.turn:
+				note += "\n（もっと短い %d手 の道がある）" % int(solved["turns"])
 			# ためすときは目標ターン数を 99 にしているので、作る画面の目標と、いま決まった最短で見せる
-			hud.show_clear(st.turn, editor.edit.stage(), 3, false, false, "作った人の最短として記録した")
+			hud.show_clear(st.turn, editor.edit.stage(), 0, false, false, note, "次のステージへ", false, false)
 			return
 		if mode == "custom":
 			var rec := progress.record("custom/" + custom_id, st.turn)
@@ -260,11 +312,12 @@ func _on_finished(result: int) -> void:
 		if not _screenshot_mode():
 			progress.save_file()
 		var stars := Progress.stars(st.turn, st.stage.best, st.stage.par)
+		var shard_clear := st.shard_got
 		if id == Regions.last_id():
 			# 最後のぬしを倒したら、終わりの言葉へ（2026-11-27 【提案】）
-			hud.show_clear(st.turn, st.stage, stars, record, true, memory, "つづき")
+			hud.show_clear(st.turn, st.stage, stars, record, true, memory, "つづき", shard_clear)
 		else:
-			hud.show_clear(st.turn, st.stage, stars, record, Regions.next_id(id) != "", memory)
+			hud.show_clear(st.turn, st.stage, stars, record, Regions.next_id(id) != "", memory, "次のステージへ", shard_clear)
 		return
 	help.fail()
 	hud.set_hint_ready(help.ready(), _has_demo())
@@ -320,6 +373,7 @@ func open_editor(id: String) -> void:
 	camera.angle = -PI / 8
 	zoomed_in = true
 	set_zoom(false)
+	_sync_atmo()
 	_music("title")
 	Sfx.play("ui_open")
 
@@ -332,12 +386,13 @@ func _back_to_editor() -> void:
 	board.demo = true
 	zoomed_in = true
 	set_zoom(false)
+	_sync_atmo()
 
 func _test_custom() -> void:
 	var s := editor.edit.stage()
 	s.par = 99  # ためすときは、目標ターン数で止めない
 	_play_stage_data(s, "ためし")
-	_music("grass")
+	_music(Bgm.track_for("custom", board.stage))
 	hud.menu_label = "作る画面へ"
 	hud.set_back("作る画面へ（Esc）")
 	mode = "test"
@@ -369,13 +424,15 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	hud.visible = true
 	zoomed_in = not near_default(s)
 	set_zoom(near_default(s))
+	_sync_atmo()
 	Sfx.play("ui_open")
 
 func _retry() -> void:
-	if board.state.result != PuzzleState.Result.CLEARED:
+	var from_demo_end := hud.demo_end_open()
+	if not from_demo_end and board.state.result != PuzzleState.Result.CLEARED:
 		help.restart()
 		hud.set_hint_ready(help.ready(), _has_demo())
-	board.restart()
+	board.restart(not from_demo_end)
 	hud.hide_panel()
 	Sfx.play("ui_click")
 
@@ -386,11 +443,11 @@ func start_demo() -> void:
 		return
 	hud.hide_panel()
 	hud.hide_info()
-	board.restart()
+	board.restart(false)
 	demo_on = true
 	_demo_moves = board.stage.solution
 	_demo_i = 0
-	_demo_wait = 0.6
+	_demo_wait = 0.6 * PuzzleBoard.speed_scale
 	hud.show_demo(0, _demo_moves.size())
 
 ## お手本をやめる。back なら、はじめの局面に戻す。
@@ -400,7 +457,7 @@ func _stop_demo(back := true) -> void:
 	demo_on = false
 	hud.show_demo(0, 0)
 	if back:
-		board.restart()
+		board.restart(false)
 
 func _step_demo(delta: float) -> void:
 	if not demo_on or board.busy() or board.state.result != PuzzleState.Result.PLAYING:
@@ -412,7 +469,7 @@ func _step_demo(delta: float) -> void:
 	_demo_i += 1
 	board.try_action(mv[0], mv[1])
 	hud.show_demo(_demo_i, _demo_moves.size())
-	_demo_wait = DEMO_STEP
+	_demo_wait = DEMO_STEP * PuzzleBoard.speed_scale
 
 func _undo() -> void:
 	if board.undo():
@@ -420,10 +477,11 @@ func _undo() -> void:
 
 # ---- 操作 ----
 
-const MOVE_KEYS := {KEY_W: Vector2.UP, KEY_UP: Vector2.UP, KEY_S: Vector2.DOWN, KEY_DOWN: Vector2.DOWN,
-	KEY_A: Vector2.LEFT, KEY_LEFT: Vector2.LEFT, KEY_D: Vector2.RIGHT, KEY_RIGHT: Vector2.RIGHT}
-
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.35):
+		hud.set_pad_mode(true)
+	elif event is InputEventKey or event is InputEventMouseButton:
+		hud.set_pad_mode(false)
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
 		progress.fullscreen = not progress.fullscreen
 		_on_settings()
@@ -431,15 +489,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if mode == "edit":
+		if not editor.typing() and (KeyBinds.event_is(event, "cam_left") or KeyBinds.event_is(event, "cam_right")):
+			_turn_camera(1.0 if KeyBinds.event_is(event, "cam_left") else -1.0)
+			get_viewport().set_input_as_handled()
+			return
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.physical_keycode == KEY_ESCAPE:
 				if not editor.escape():
 					Sfx.play("ui_close")
 					show_menu("custom")
 				get_viewport().set_input_as_handled()
-			elif event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER] and not editor.typing():
-				editor.select(-1)
-				get_viewport().set_input_as_handled()
+			elif not editor.typing():
+				if event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
+					editor.select(-1)
+					get_viewport().set_input_as_handled()
+				elif event.physical_keycode == KEY_X or (event.physical_keycode == KEY_Z and event.is_command_or_control_pressed()):
+					editor.undo()
+					get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var at := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
 			if not editor.over_ui(at):
@@ -470,21 +536,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		Sfx.play("ui_close")
 		get_viewport().set_input_as_handled()
 		return
-	var key_down: bool = event is InputEventKey and event.pressed and not event.echo
+	var key_pressed: bool = event is InputEventKey and event.pressed
+	var key_down: bool = key_pressed and not event.echo
 	var pad_down: bool = event is InputEventJoypadButton and event.pressed
 	if event is InputEventJoypadMotion:
 		_pad_motion(event)
 		return
-	if key_down or pad_down:
+	if key_pressed or pad_down:
 		var playing := not hud.panel_open()
-		var mv := KeyBinds.move_dir(event)
+		var mv := KeyBinds.move_dir(event, true)
 		if mv != Vector2.ZERO:
 			if playing:
-				_walk(mv, (key_down and event.shift_pressed) or _pad_face)
+				var face_only: bool = (key_pressed and event.shift_pressed) or _pad_face
+				if not (event is InputEventKey and event.echo and face_only):
+					_walk(mv, face_only)
 		elif KeyBinds.event_is(event, "drop"):
 			if playing:
 				hud.hide_info()
-				board.drop_front()
+				if (key_down and event.shift_pressed) or (pad_down and _pad_face):
+					board.try_action("drop", -1)
+				else:
+					board.drop_front()
+		elif KeyBinds.event_is(event, "drop_down"):
+			if playing:
+				hud.hide_info()
+				board.try_action("drop", -1)
 		elif KeyBinds.event_is(event, "ladder"):
 			if playing:
 				hud.hide_info()
@@ -503,12 +579,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toggle_info("controls")
 		elif KeyBinds.event_is(event, "hint"):
 			hud.toggle_info("hint")
-		elif KeyBinds.event_is(event, "undo"):
-			_undo()
+		elif KeyBinds.event_is(event, "undo", playing):
+			if playing or (board.state.result != PuzzleState.Result.CLEARED and not hud.demo_end_open()):
+				_undo()
 		elif KeyBinds.event_is(event, "retry"):
-			_retry()
+			if not hud.demo_end_open():
+				_retry()
 		elif KeyBinds.event_is(event, "view"):
 			set_zoom(not zoomed_in)
+		elif KeyBinds.event_is(event, "cam_left"):
+			_turn_camera(1.0)
+		elif KeyBinds.event_is(event, "cam_right"):
+			_turn_camera(-1.0)
 		elif KeyBinds.event_is(event, "routes"):
 			board.show_all = not board.show_all
 			Sfx.play("ui_click")
@@ -516,8 +598,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if playing:
 				hud.hide_info()
 				board.special_front()
-		elif pad_down and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
-			_turn_camera(1.0 if event.button_index == JOY_BUTTON_LEFT_SHOULDER else -1.0)
 		elif (key_down and event.physical_keycode == KEY_ESCAPE) or (pad_down and event.button_index == JOY_BUTTON_START):
 			if hud.info_visible():
 				hud.hide_info()
@@ -527,6 +607,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key_down and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
 			if hud.panel_open() and board.state.result == PuzzleState.Result.CLEARED:
 				_next_stage()
+			elif hud.info_visible():
+				hud.hide_info()
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if hud.info_visible():
@@ -544,7 +626,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_free_look(event.pressed)
 	elif event is InputEventMouseMotion and _free_look:
 		# 左右で回し、上下で奥と手前へ動かす
-		camera.angle = wrapf(camera.angle + event.relative.x / StackCamera.PIXEL_SCALE * 0.012, -PI, PI)
+		camera.angle = wrapf(camera.angle + event.relative.x / StackCamera.PIXEL_SCALE * StackCamera.MOUSE_SENSITIVITY * camera.sensitivity, -PI, PI)
 		_free_pan += Vector2(0, -event.relative.y / StackCamera.PIXEL_SCALE / board.scale.x).rotated(camera.angle)
 
 ## 画面の向き mv へ歩く（face なら向きだけ変える）。
@@ -624,21 +706,33 @@ func _process(delta: float) -> void:
 	if mode != "edit" and not _free_look:
 		th += _hero_nudge(target, th)
 	camera.focus_height = lerpf(camera.focus_height, th, minf(1.0, delta * 4.0))
+	if atmo:
+		atmo.board_scale = board.scale.x
+		atmo.focus_height = camera.focus_height
+		var lit := board.lights(atmo.is_dark())
+		if menus.visible and menus.page in ["title", "ending"] and Regions.all_cleared(progress):
+			lit.append([board.center(), 24.0, 120.0, 0.7, 0.9, 3.0])
+		atmo.set_lights(lit)
 	if hud.saying():
 		hud.move_say(board.hero_hud_pos())
+	if hud.visible and mode != "edit" and not board.demo and not demo_on and get_viewport().gui_get_hovered_control() == null:
+		hud.set_aim_tip(board.hover_tip(), board.hover_urgent())
+	else:
+		hud.set_aim_tip("")
 
 ## 主人公が上下の文字の下に入りそうなら、そのぶんだけ画面を上下にずらす（ふだんは動かさない。#030）。
 ## 返り値は focus_height に足す量。上の文字は3行（〜34px）、下は1行（166px〜）。
 const HERO_TOP := 34.0
-const HERO_BOTTOM := 164.0
+const HERO_BOTTOM := 162.0
 const HERO_HEAD := 22.0
 func _hero_nudge(focus: Vector2, th: float) -> float:
 	var z := board.scale.x
 	var rel := (PuzzleBoard.world(board.state.hero) - focus).rotated(-camera.angle)
 	var feet := 90.0 + z * (rel.y - float(board.state.hero_z()) * StackSprite.LEVEL_PX + th)
 	var head := feet - z * HERO_HEAD
-	if head < HERO_TOP:
-		return (HERO_TOP - head) / z
+	var top_pad := hud.top_clearance(rel.x > 0.0) if hud != null and hud.visible else HERO_TOP
+	if head < top_pad:
+		return (top_pad - head) / z
 	if feet > HERO_BOTTOM:
 		return (HERO_BOTTOM - feet) / z
 	return 0.0

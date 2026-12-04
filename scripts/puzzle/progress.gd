@@ -13,6 +13,16 @@ var sfx := 2
 ## BGM の大きさ（0 なし〜3 大、Bgm.level。2026-11-27）
 var bgm := 2
 var fullscreen := true
+## 動きの速さ（0 ふつう / 1 はやい）
+var anim_speed := 0
+## グラフィック演出（0 ふつう / 1 リッチ）
+var gfx_quality := 1
+## カメラ回転感度（0: 0.5倍 / 1: 1倍 / 2: 1.5倍 / 3: 2倍）
+const CAM_SENS_SCALES := [0.5, 1.0, 1.5, 2.0]
+var cam_sens := 1
+
+static func camera_sensitivity_scale(level: int) -> float:
+	return CAM_SENS_SCALES[clampi(level, 0, CAM_SENS_SCALES.size() - 1)]
 ## 見たもの・したこと（"rules"：基本ルールの説明を見た、"scene_N"：話の場面を見た など）
 var flags := {}
 ## 記憶のかけらを取ったステージ（id -> true）
@@ -33,9 +43,12 @@ func load_file(path := PATH) -> void:
 			best[k] = int(d["best"][k])
 		for k in d.get("seen", []):
 			seen[k] = true
-		sfx = int(d.get("sfx", 2))
-		bgm = int(d.get("bgm", 2))
+		sfx = clampi(int(d.get("sfx", 2)), 0, 3)
+		bgm = clampi(int(d.get("bgm", 2)), 0, 3)
 		fullscreen = bool(d.get("fullscreen", true))
+		anim_speed = clampi(int(d.get("anim_speed", 0)), 0, 1)
+		gfx_quality = clampi(int(d.get("gfx_quality", 1)), 0, 1)
+		cam_sens = clampi(int(d.get("cam_sens", 1)), 0, 3)
 		for k in d.get("flags", []):
 			flags[k] = true
 		for k in d.get("shards", []):
@@ -48,7 +61,7 @@ func save_file(path := PATH) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"best": best, "seen": seen.keys(), "sfx": sfx, "bgm": bgm, "fullscreen": fullscreen,
-			"flags": flags.keys(), "shards": shards.keys(), "keys": keys.to_dict()}, "  "))
+			"anim_speed": anim_speed, "gfx_quality": gfx_quality, "cam_sens": cam_sens, "flags": flags.keys(), "shards": shards.keys(), "keys": keys.to_dict()}, "  "))
 
 ## ステージに出てくるもののうち、まだ図鑑にないもの。
 func new_kinds(kinds: Array) -> Array:

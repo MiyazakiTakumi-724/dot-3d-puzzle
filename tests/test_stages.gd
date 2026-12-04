@@ -16,12 +16,18 @@ func test_there_are_50_stages_growing_from_6x6():
 	var names := _names()
 	assert_eq(names.size(), 50)
 	assert_eq(_load(names[0]).size, Vector2i(6, 6))
-	var last := 0
-	for n in names:
+	assert_eq(_load(names[49]).size, Vector2i(15, 15))
+	var region_last := 0
+	for i in names.size():
+		var n: String = names[i]
 		var s := _load(n)
 		assert_eq(s.size.x, s.size.y, "%s は正方形" % n)
-		assert_gte(s.size.x, last, "%s は前より狭くない" % n)
-		last = s.size.x
+		assert_between(s.size.x, 6, 15, "%s は 6〜15 の広さ" % n)
+		if i > 0 and i % 10 == 0:
+			assert_lt(s.size.x, region_last, "%s は章の始まりなので前章の終わりより少しコンパクト" % n)
+		else:
+			assert_gte(s.size.x, region_last, "%s は同じ章の中で前より狭くない" % n)
+		region_last = s.size.x
 
 func test_every_solution_clears_in_best_turns_and_par_is_a_bit_looser():
 	for n in _names():

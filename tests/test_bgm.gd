@@ -52,3 +52,8 @@ func test_each_region_has_its_own_track():
 		assert_true(BgmSynth.TRACKS.has(t), "地方%d の曲 %s" % [r + 1, t])
 		assert_false(seen.has(t), "地方ごとに違う曲")
 		seen[t] = true
+
+func test_custom_stage_uses_configured_theme_track():
+	for t in ["grass", "hill", "mist", "lava", "tower"]:
+		var s := StageData.from_dict({"heights": ["00", "00"], "objects": ["@G", ".."], "theme": t})
+		assert_eq(Bgm.track_for("custom", s), t)

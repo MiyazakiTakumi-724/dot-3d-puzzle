@@ -13,6 +13,8 @@ uniform float fog = 0.0;
 uniform vec3 fog_color : source_color = vec3(0.62, 0.68, 0.74);
 uniform vec2 focus = vec2(0.0);
 uniform float angle = 0.0;
+uniform float cam_scale = 1.0;
+uniform float focus_height = 0.0;
 uniform float time = 0.0;
 
 float hash(vec2 p) {
@@ -52,7 +54,7 @@ void fragment() {
 	float q = floor(g * 10.0 + bayer4(rp)) / 10.0;
 	vec3 col = glow_color * q;
 	if (fog > 0.0) {
-		vec2 rel = px - vec2(160.0, 90.0);
+		vec2 rel = (px - vec2(160.0, 90.0)) / max(cam_scale, 0.1) + vec2(0.0, -focus_height);
 		vec2 world = focus + vec2(rel.x * cos(angle) - rel.y * sin(angle), rel.x * sin(angle) + rel.y * cos(angle));
 		vec2 w = world / 120.0 + vec2(time * 0.03, time * 0.008);
 		float n = noise(w) * 0.6 + noise(w * 2.3 + vec2(4.1, 2.7)) * 0.3 + noise(w * 5.1) * 0.1;

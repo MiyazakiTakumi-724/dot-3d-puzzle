@@ -55,7 +55,17 @@ static func shard_count(progress: Progress, region: int) -> int:
 			n += 1
 	return n
 
-## 遊べるか。本編は前のステージをクリアしていれば。裏ステージは、その地方のかけらが need 個あれば。
+## 地方でクリアした本編ステージの数。
+static func region_cleared_count(progress: Progress, region: int) -> int:
+	var n := 0
+	for id in LIST[region]["stages"]:
+		if progress.cleared(id):
+			n += 1
+	return n
+
+## 遊べるか。1〜6面は1つずつ、以降は前の地方のぬしを倒していれば、同じ地方で2つ先まで並べて挑める。
+## ぬし（10面目）は1つ前をクリアするか、同じ地方で7面以上クリアして2つ前を終えると開く。
+## 裏ステージは、その地方のかけらが need 個あれば開く。
 static func unlocked(progress: Progress, id: String) -> bool:
 	var r := region_of(id)
 	if r < 0:
@@ -65,11 +75,24 @@ static func unlocked(progress: Progress, id: String) -> bool:
 		return shard_count(progress, r) >= LIST[r]["need"][k]
 	var ids := main_ids()
 	var i := ids.find(id)
-	return i == 0 or progress.cleared(ids[i - 1])
+	if i == 0:
+		return true
+	if i <= 5:
+		return progress.cleared(ids[i - 1])
+	if not region_open(progress, r):
+		return false
+	var pos: int = LIST[r]["stages"].find(id)
+	if pos == 0 or (pos == 1 and r > 0):
+		return true
+	if pos == 9:
+		return progress.cleared(ids[i - 1]) or (region_cleared_count(progress, r) >= 7 and progress.cleared(ids[i - 2]))
+	return progress.cleared(ids[i - 1]) or ((r > 0 or i >= 7) and pos >= 2 and progress.cleared(ids[i - 2]))
 
-## 地方が開いているか（はじめのステージが遊べるか）。
+## 地方が開いているか（はじめの地方、または前の地方のぬしをクリアしていれば開く）。
 static func region_open(progress: Progress, region: int) -> bool:
-	return region < LIST.size() and unlocked(progress, LIST[region]["stages"][0])
+	if region < 0 or region >= LIST.size():
+		return false
+	return region == 0 or progress.cleared(LIST[region - 1]["stages"][9])
 
 ## クリアのあとの「次のステージ」（本編の次。地方の最後や裏ステージのあとは ""）。
 static func next_id(id: String) -> String:
@@ -92,3 +115,35 @@ static func label(id: String) -> String:
 		var r := region_of(id)
 		return "裏%d-%d" % [r + 1, LIST[r]["hidden"].find(id) + 1]
 	return str(main_ids().find(id) + 1)
+
+static var _stage_par_cache := {}
+
+static func _par_info(id: String) -> Array:
+	if not _stage_par_cache.has(id):
+		var s := StageData.load_file("res://stages/%s.json" % id)
+		_stage_par_cache[id] = [s.best, s.par] if s != null else [0, 0]
+	return _stage_par_cache[id]
+
+static func total_stars(progress: Progress) -> int:
+	var n := 0
+	for id in main_ids():
+		if progress.cleared(id):
+			var info := _par_info(id)
+			n += Progress.stars(progress.best[id], info[0], info[1])
+	return n
+
+static func total_shards(progress: Progress) -> int:
+	var n := 0
+	for id in main_ids():
+		if progress.shards.has(id):
+			n += 1
+	return n
+
+static func all_cleared(progress: Progress) -> bool:
+	for id in all_ids():
+		if not progress.cleared(id):
+			return false
+	return true
+
+static func all_stars(progress: Progress) -> bool:
+	return total_stars(progress) >= main_ids().size() * 3

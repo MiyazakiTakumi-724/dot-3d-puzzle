@@ -25,6 +25,8 @@ static func model_for(id: String) -> VoxelModel:
 			return Terrain.rock_model(1)
 		"hero":
 			return HeroModel.build("", "", "")
+		"ball":
+			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
 	return PuzzleMenus.codex_model(id)
 
 ## 模型を大きく描くもの（敵は遊ぶ画面でも大きく描く）

@@ -16,6 +16,8 @@ static func apply_pixel_scale(root: Node2D) -> void:
 			c.scale = Vector2.ONE * PIXEL_SCALE
 const TURN_SPEED := PI / 2  # 1秒で90°
 const MOUSE_SENSITIVITY := 0.012  # 画面1pxあたりの回転量（ラジアン）
+## マウスドラッグ回転の感度倍率（Progress.cam_sens から設定）
+var sensitivity := 1.0
 
 var angle: float = 0.0
 var focus: Vector2 = Vector2.ZERO
@@ -74,7 +76,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			angle = wrapf(angle + event.relative.x / PIXEL_SCALE * MOUSE_SENSITIVITY, -PI, PI)
+			angle = wrapf(angle + event.relative.x / PIXEL_SCALE * MOUSE_SENSITIVITY * sensitivity, -PI, PI)
 			if event.relative.x != 0.0:
 				_drag_left = DRAG_HOLD
 

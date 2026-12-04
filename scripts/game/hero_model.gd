@@ -66,9 +66,13 @@ const STYLES := {
 	"b": {"title": "若き勇者", "hair": Color("e8902a"), "hair_kind": "spiky", "gear": "", "gem": NONE,
 		"tunic": Color("f2ead6"), "trim": Color("6b4426"), "pants": Color("3b4a6b"), "boots": Color("5a3a28"),
 		"cape": NONE, "scarf": Color("e0413f"), "vest": Color("8a5a34"), "shoulder": false, "emblem": false, "iris": Color("3fa06a")},
-	"c": {"title": "羽根かぶとの勇者", "hair": Color("f0d070"), "hair_kind": "soft", "gear": "wing_helm", "gem": NONE,
-		"tunic": Color("3a7bd5"), "trim": Color("f2c14e"), "pants": Color("3b3456"), "boots": Color("8a93a3"),
-		"cape": Color("2c3f9c"), "scarf": NONE, "vest": NONE, "shoulder": true, "emblem": true, "iris": Color("4a74e8")},
+	"c": {"title": "羽根かぶとの勇者", "hair": Color("ecc054"), "hair_shadow": Color("c48a2c"), "hair_kind": "soft",
+		"gear": "wing_helm", "gem": Color("4fd8ff"),
+		"tunic": Color("2e6bd4"), "tunic_dark": Color("2151ab"), "trim": Color("ffd257"), "trim_hi": Color("fff1a8"),
+		"pants": Color("332c4d"), "boots": Color("5e687a"), "boot_cuff": Color("8b96a8"),
+		"cape": Color("203382"), "cape_fold": Color("16245e"), "cape_in": Color("9c2944"),
+		"helm": Color("d6e0ec"), "helm_hi": Color("f3f7fc"), "helm_rim": Color("9ba8ba"),
+		"scarf": NONE, "vest": NONE, "shoulder": true, "emblem": true, "gauntlet": true, "iris": Color("2f66e8")},
 	"d": {"title": "外套の旅の勇者", "hair": Color("2a2430"), "hair_kind": "soft", "gear": "hood", "gem": NONE,
 		"tunic": Color("d9c9a3"), "trim": Color("7b4a2b"), "pants": Color("4a4038"), "boots": Color("5a3a28"),
 		"cape": Color("2f6f6a"), "scarf": NONE, "vest": NONE, "shoulder": false, "emblem": false, "iris": Color("d08a2c")},
@@ -122,9 +126,9 @@ static func raw(held: String, armor: String, pose := "") -> VoxelModel:
 	_body(m, s, not posed)
 	_head(m, s)
 	if s["shoulder"]:
-		_shoulders(m, SILVER)
+		_shoulders(m, s)
 	if armor != "":
-		_armor(m)
+		_armor(m, s)
 	if posed:
 		_pose(m, s, held, pose)
 		return m
@@ -253,44 +257,58 @@ const HEAD_RADIUS := Vector3(8.0, 7.2, 7.6)
 ## arms が false なら腕を描かない（動きの姿で、腕を別に描くとき）。
 static func _body(m: VoxelModel, s: Dictionary, arms := true) -> void:
 	var tunic: Color = s["tunic"]
+	var tunic_dark: Color = s.get("tunic_dark", tunic.darkened(0.2))
 	var trim: Color = s["trim"]
+	var trim_hi: Color = s.get("trim_hi", trim)
 	# マントは体より先に置いて、体で前をふさぐ
 	var cape: Color = s["cape"]
 	if cape.a > 0.0:
-		_cape(m, cape)
-	# くつ（底は暗く、つま先は前へ）とズボン
+		_cape(m, s)
+	# くつ（底は暗く、折り返しカフス、つま先は前へ）とズボン
+	var boot_cuff: Color = s.get("boot_cuff", s["boots"])
 	_both(m, Vector3i(9, 11, 0), Vector3i(12, 16, 3), s["boots"])
 	_both(m, Vector3i(9, 17, 0), Vector3i(12, 17, 1), s["boots"])
+	_both(m, Vector3i(10, 17, 2), Vector3i(11, 17, 2), boot_cuff)
 	_both(m, Vector3i(9, 11, 0), Vector3i(12, 17, 0), SOLE)
-	_both(m, Vector3i(9, 12, 4), Vector3i(12, 15, 7), s["pants"])
-	# 服：すそは少し広がって、ふちの色
+	_both(m, Vector3i(9, 11, 3), Vector3i(12, 16, 4), boot_cuff)
+	_both(m, Vector3i(9, 12, 5), Vector3i(12, 15, 7), s["pants"])
+	# 服：すそは少し広がって金縁・中央のスリット陰、脇に丸み陰影
 	_round_box(m, Vector3i(7, 9, 8), Vector3i(20, 18, 9), tunic)
 	for y in range(9, 19):
 		for x in range(7, 21):
 			if (x == 7 or x == 20 or y == 9 or y == 18) and _filled(m, Vector3i(x, y, 8)):
 				m.set_voxel(Vector3i(x, y, 8), trim)
+	if s.get("emblem", false):
+		_fill(m, Vector3i(13, 18, 8), Vector3i(14, 18, 9), tunic_dark)
 	_round_box(m, Vector3i(8, 10, 10), Vector3i(19, 17, 17), tunic)
+	if s.has("tunic_dark"):
+		for z in range(10, 17):
+			_fill(m, Vector3i(8, 11, z), Vector3i(8, 16, z), tunic_dark)
+			_fill(m, Vector3i(19, 11, z), Vector3i(19, 16, z), tunic_dark)
 	# 革のベスト（前は開いて、下の服が見える）
 	var vest: Color = s["vest"]
 	if vest.a > 0.0:
 		for z in range(12, 18):
 			_paint_ring(m, z, vest, 0, 8, 19)
 		_fill(m, Vector3i(12, 17, 12), Vector3i(15, 17, 17), tunic)
-	# 胸の金の紋章（十字）
+	# 胸の金の紋章（十字）と、肩のマント留め金
 	if s["emblem"]:
 		for z in range(13, 17):
 			for x in [13, 14]:
-				_paint_front(m, x, z, GOLD, NONE)
+				_paint_front(m, x, z, trim, NONE)
 		for x in [12, 15]:
-			_paint_front(m, x, 15, GOLD, NONE)
+			_paint_front(m, x, 15, trim, NONE)
+		_paint_front(m, 13, 15, trim_hi, NONE)
+		_both(m, Vector3i(9, 17, 16), Vector3i(10, 17, 17), trim)
+		_both(m, Vector3i(9, 17, 17), Vector3i(9, 17, 17), trim_hi)
 	# ベルトと、前の金の留め金
 	_round_box(m, Vector3i(8, 10, 11), Vector3i(19, 17, 12), BELT)
-	_fill(m, Vector3i(12, 18, 11), Vector3i(15, 18, 12), GOLD)
+	_fill(m, Vector3i(12, 18, 11), Vector3i(15, 18, 12), trim)
 	_fill(m, Vector3i(13, 18, 11), Vector3i(14, 18, 12), BELT)
-	# 腕（そで）と手
+	# 腕（そで＋手甲・手）
 	if arms:
-		_rest_arm(m, 0, tunic)
-		_rest_arm(m, 1, tunic)
+		_rest_arm(m, 0, s)
+		_rest_arm(m, 1, s)
 	# 首まわり：マフラー（長いはしが後ろへなびく）か、服のえり
 	var scarf: Color = s["scarf"]
 	if scarf.a > 0.0:
@@ -306,44 +324,75 @@ static func _body(m: VoxelModel, s: Dictionary, arms := true) -> void:
 	else:
 		_round_box(m, Vector3i(9, 11, 18), Vector3i(18, 16, 18), trim)
 
-## マント：肩から下へ、後ろに垂れて少し広がる。肩の上にえり。
-static func _cape(m: VoxelModel, c: Color) -> void:
+## マント：縦のドレープひだ・金刺繍の裾・裏地の色・高いショール襟。
+static func _cape(m: VoxelModel, s: Dictionary) -> void:
+	var c: Color = s["cape"]
+	var fold: Color = s.get("cape_fold", c.darkened(0.18))
+	var inner: Color = s.get("cape_in", c)
+	var trim: Color = s["trim"]
+	var rich := s.has("cape_in")
 	for z in range(2, 19):
 		var t := (18 - z) / 16.0  # 上 0 → 下 1
-		var half := 6.0 + 2.0 * t
-		var y := 8 - int(round(1.5 * t))
+		var half := (5.6 + 2.4 * t) if rich else (6.0 + 2.0 * t)
+		var y := 8 - int(round((1.6 if rich else 1.5) * t))
 		var x0 := int(ceil(13.5 - half))
 		var x1 := int(floor(13.5 + half))
 		for x in range(x0, x1 + 1):
-			m.set_voxel(Vector3i(x, y, z), c)
-			m.set_voxel(Vector3i(x, y + 1, z), c)
-		# 両わきへ回りこむ
+			var edge_dist := mini(x - x0, x1 - x)
+			if rich and z == 2 and edge_dist > 2 and absi(x - 13) <= 2:
+				continue
+			var wave := 1 if (rich and (absi(x - 13) % 4 == 2 or absi(x - 14) % 4 == 2)) else 0
+			var col := fold if wave == 1 else c
+			if rich and (z == 3 or (z == 4 and edge_dist <= 1)):
+				col = trim if (x + z) % 2 == 0 else Color("c99630")
+			m.set_voxel(Vector3i(x, y - wave, z), col)
+			m.set_voxel(Vector3i(x, y - wave + 1, z), inner if (rich and z >= 4 and z <= 16 and edge_dist <= 1) else col)
 		for yy in range(y + 2, 12):
-			m.set_voxel(Vector3i(x0, yy, z), c)
-			m.set_voxel(Vector3i(x1, yy, z), c)
-	# 肩の上のえり
-	_round_box(m, Vector3i(6, 8, 18), Vector3i(21, 13, 18), c)
+			var c_side := inner if (rich and z < 16) else c
+			m.set_voxel(Vector3i(x0, yy, z), c_side)
+			m.set_voxel(Vector3i(x1, yy, z), c_side)
+	# 肩の上の襟
+	_round_box(m, Vector3i(6, 8, 17 if rich else 18), Vector3i(21, 13, 18), c)
+	if rich:
+		_round_box(m, Vector3i(7, 8, 19), Vector3i(20, 12, 19), inner)
 
-static func _shoulders(m: VoxelModel, c: Color) -> void:
+static func _shoulders(m: VoxelModel, s: Dictionary, col_override := NONE) -> void:
+	var c: Color = col_override if col_override.a > 0.0 else s.get("helm", SILVER)
+	var hi: Color = col_override.lightened(0.25) if col_override.a > 0.0 else s.get("helm_hi", SILVER)
+	var trim: Color = s["trim"]
 	for cx in [6.0, 21.0]:
-		_ellipsoid(m, Vector3(cx, 13.5, 17.0), Vector3(2.6, 3.0, 1.8), c)
+		_ellipsoid(m, Vector3(cx, 13.5, 17.0), Vector3(2.8, 3.2, 1.9), c)
+		_ellipsoid(m, Vector3(cx, 13.5, 18.2), Vector3(1.8, 2.2, 0.8), hi)
+		if col_override.a <= 0.0 and s.get("gauntlet", false):
+			for y in range(11, 17):
+				m.set_voxel(Vector3i(int(round(cx + (-2.0 if cx < 10.0 else 2.0))), y, 16), trim)
 
 static func _head(m: VoxelModel, s: Dictionary) -> void:
 	var hair: Color = s["hair"]
+	var hair_sh: Color = s.get("hair_shadow", hair)
 	var gear: String = s["gear"]
 	# 顔
 	_ellipsoid(m, HEAD_CENTER, HEAD_RADIUS, SKIN)
-	# 髪：頭より一回り大きく、てっぺんと後ろと横をおおう（顔の前は空けて、45°の見下ろしでも顔が見えるように）
+	# 髪：頭より一回り大きく、てっぺんと後ろと横をおおう
 	var shell := HEAD_RADIUS + Vector3(0.9, 0.9, 0.7)
 	_ellipsoid(m, HEAD_CENTER, shell, hair, func(p: Vector3i) -> bool:
 		return p.z >= 30 or p.y <= 12 or (p.z >= 23 and absf(p.x - 13.5) >= 6.5 and p.y <= 16))
-	# 前髪（ぎざぎざに下りる）
-	var fringe := [0, 1, 2, 1, 0, 2, 1, 0, 1, 2, 0, 1, 2, 0, 1, 2, 1]
+	# 後髪の下段のウェーブ影
+	if s.has("hair_shadow"):
+		for x in range(7, 21):
+			var drop := 19 if absi(x - 13) % 3 == 0 else 20
+			for z in range(drop, 23):
+				m.set_voxel(Vector3i(x, 6 if z == drop else 7, z), hair_sh)
+	# 前髪（中心分け・段差の影）
+	var fringe := [0, 1, 2, 2, 1, 2, 1, 0, 1, 1, 0, 1, 2, 1, 2, 1, 0] if s.has("hair_shadow") else [0, 1, 2, 1, 0, 2, 1, 0, 1, 2, 0, 1, 2, 0, 1, 2, 1]
 	for x in range(5, 22):
-		for z in range(28 - fringe[x - 5], 35):
-			_paint_front(m, x, z, hair)
-	# 顔の横に下りる髪
-	_both(m, Vector3i(5, 15, 19), Vector3i(6, 18, 28), hair)
+		var bz: int = 28 - int(fringe[x - 5])
+		for z in range(bz, 34):
+			_paint_front(m, x, z, hair_sh if (z == bz and s.has("hair_shadow")) else hair)
+	# 顔の横に下りる髪（もみあげ）
+	_both(m, Vector3i(5, 15, 20 if s.has("hair_shadow") else 19), Vector3i(6, 18, 28), hair)
+	if s.has("hair_shadow"):
+		_both(m, Vector3i(5, 16, 19), Vector3i(6, 17, 20), hair_sh)
 	if s["hair_kind"] == "spiky":
 		_spikes(m, hair)
 	elif gear == "" or gear == "circlet":
@@ -367,7 +416,7 @@ static func _head(m: VoxelModel, s: Dictionary) -> void:
 		"circlet":
 			_circlet(m, s["gem"])
 		"wing_helm":
-			_wing_helm(m)
+			_wing_helm(m, s)
 		"hood":
 			_hood(m, s["cape"])
 
@@ -395,21 +444,51 @@ static func _circlet(m: VoxelModel, gem: Color) -> void:
 	_paint_front(m, 12, 28, GOLD, SILVER)
 	_paint_front(m, 15, 28, GOLD, SILVER)
 
-## 羽根かぶと：頭の上半分をおおう銀のかぶとと、両横の白い羽根。
-static func _wing_helm(m: VoxelModel) -> void:
-	var r := HEAD_RADIUS + Vector3(1.4, 1.4, 1.2)
-	_ellipsoid(m, HEAD_CENTER, r, SILVER, func(p: Vector3i) -> bool:
-		return p.z >= 28 and not (p.y >= 17 and p.z <= 28))
-	# ひさしの金のふち
-	_paint_ring(m, 28, GOLD)
-	var white := Color("ffffff")
+## 羽根かぶと（V2）：V字金ひさし＋蒼い額の瞳石＋兜頂の稜線＋大小2段で後方へ弧を描く羽根。
+static func _wing_helm(m: VoxelModel, s: Dictionary) -> void:
+	var helm: Color = s.get("helm", SILVER)
+	var helm_hi: Color = s.get("helm_hi", Color("f3f7fc"))
+	var helm_rim: Color = s.get("helm_rim", Color("9ba8ba"))
+	var trim: Color = s["trim"]
+	var gem: Color = s.get("gem", NONE)
+	var r := HEAD_RADIUS + Vector3(1.5, 1.5, 1.3)
+	_ellipsoid(m, HEAD_CENTER, r, helm, func(p: Vector3i) -> bool:
+		var brow := 28 if absi(p.x - 13.5) <= 2.5 else 29
+		if p.y >= 17 and p.z <= brow:
+			return false
+		return p.z >= 27)
+	# 頭頂〜後頭部のハイライト稜線（兜の丸みに沿って後ろへ流す）
+	for y in range(7, 16):
+		_fill(m, Vector3i(13, y, 34), Vector3i(14, y, 34), helm_hi)
+	for y in range(9, 14):
+		_fill(m, Vector3i(13, y, 35), Vector3i(14, y, 35), helm_hi)
+	# 金のひさし縁（V字アーチ＋額の蒼い宝石）
+	for x in range(5, 23):
+		var z_rim := 28 if absi(x - 13.5) <= 2.5 else 29
+		_paint_front(m, x, z_rim, trim, helm)
+		_paint_front(m, x, z_rim + 1, helm_hi, helm)
+	if gem.a > 0.0:
+		_paint_front(m, 13, 29, gem, NONE)
+		_paint_front(m, 14, 29, gem, NONE)
+	# 後ろ裾の縁取りと金鋲
+	for x in range(7, 21):
+		m.set_voxel(Vector3i(x, 6, 27), helm_rim)
+	m.set_voxel(Vector3i(13, 5, 28), trim)
+	m.set_voxel(Vector3i(14, 5, 28), trim)
+	# 金の台座＋2段フェザー（STAFF_TIP (20,16,33) を避けて y<=14、頂点は z=35）
+	var w_hi := Color("ffffff")
+	var w_mid := Color("e2ecfa")
+	var w_sh := Color("b4c4df")
 	for side in [0, 1]:
 		var x0 := 4 if side == 0 else 23
 		var dx := -1 if side == 0 else 1
-		_fill(m, Vector3i(mini(x0, x0 + dx), 11, 28), Vector3i(maxi(x0, x0 + dx), 15, 30), white)
-		_fill(m, Vector3i(x0 + dx, 9, 31), Vector3i(x0 + dx, 14, 32), white)
-		_fill(m, Vector3i(x0 + dx, 8, 33), Vector3i(x0 + dx, 12, 34), white)
-		_fill(m, Vector3i(x0 + 2 * dx, 7, 34), Vector3i(x0 + 2 * dx, 10, 35), white)
+		_fill(m, Vector3i(mini(x0, x0 + dx), 11, 27), Vector3i(maxi(x0, x0 + dx), 14, 29), trim)
+		_fill(m, Vector3i(x0 + dx, 10, 29), Vector3i(x0 + dx, 14, 31), w_sh)
+		_fill(m, Vector3i(x0 + dx, 9, 31), Vector3i(x0 + dx, 13, 33), w_mid)
+		_fill(m, Vector3i(x0 + 2 * dx, 8, 33), Vector3i(x0 + 2 * dx, 11, 34), w_hi)
+		_fill(m, Vector3i(x0 + 2 * dx, 6, 34), Vector3i(x0 + 2 * dx, 8, 35), w_hi)
+		_fill(m, Vector3i(x0 + 2 * dx, 6, 31), Vector3i(x0 + 2 * dx, 9, 32), w_mid)
+		m.set_voxel(Vector3i(x0 + 2 * dx, 5, 32), w_hi)
 
 ## フード：頭を後ろからおおい、顔のまわりだけ開いている。後ろにとがった先。
 static func _hood(m: VoxelModel, c: Color) -> void:
@@ -424,7 +503,7 @@ static func _hood(m: VoxelModel, c: Color) -> void:
 		for x in [6, 7, 20, 21]:
 			_paint_front(m, x, z, c.darkened(0.25), c)
 
-static func _armor(m: VoxelModel) -> void:
+static func _armor(m: VoxelModel, s: Dictionary) -> void:
 	# 胸当て（胴のまわり）と、金の鋲
 	for z in range(13, 17):
 		for y in range(10, 18):
@@ -432,7 +511,7 @@ static func _armor(m: VoxelModel) -> void:
 				if (x == 8 or x == 19 or y == 10 or y == 17) and _filled(m, Vector3i(x, y, z)):
 					m.set_voxel(Vector3i(x, y, z), ARMOR_COLOR)
 	_fill(m, Vector3i(13, 17, 14), Vector3i(14, 17, 15), GOLD)
-	_shoulders(m, ARMOR_COLOR)
+	_shoulders(m, s, ARMOR_COLOR)
 
 # ---------------------------------------------------------------- 手に持つ物
 
@@ -455,16 +534,23 @@ static func _release_arms(m: VoxelModel, s: Dictionary) -> void:
 	_both(m, Vector3i(2, 20, 12), Vector3i(2, 20, 13), SKIN)  # 開いた指
 
 ## 下ろした腕（立ち姿の腕）。side 0 は左（x の小さい側）、1 は右。
-static func _rest_arm(m: VoxelModel, side: int, tunic: Color) -> void:
+static func _rest_arm(m: VoxelModel, side: int, s: Dictionary) -> void:
 	var x0: int = ARM_X[side].x
-	_fill(m, Vector3i(x0, 12, 11), Vector3i(x0 + 2, 15, 17), tunic)
-	_fill(m, Vector3i(x0, 12, 8), Vector3i(x0 + 2, 15, 10), SKIN)
+	var tunic: Color = s["tunic"]
+	if s.get("gauntlet", false):
+		_fill(m, Vector3i(x0, 12, 12), Vector3i(x0 + 2, 15, 17), tunic)
+		_fill(m, Vector3i(x0, 12, 10), Vector3i(x0 + 2, 15, 11), s.get("helm", SILVER))
+		_fill(m, Vector3i(x0, 15, 11), Vector3i(x0 + 2, 15, 11), s["trim"])
+		_fill(m, Vector3i(x0, 12, 8), Vector3i(x0 + 2, 15, 9), SKIN)
+	else:
+		_fill(m, Vector3i(x0, 12, 11), Vector3i(x0 + 2, 15, 17), tunic)
+		_fill(m, Vector3i(x0, 12, 8), Vector3i(x0 + 2, 15, 10), SKIN)
 	var outer := 5 if side == 0 else 22
 	for z in [8, 17]:
 		for y in [12, 15]:
 			_clear(m, Vector3i(outer, y, z))
 
-## 肩から手まで伸ばした腕（そでは服の色、先の手ははだの色）。
+## 肩から手まで伸ばした腕（そでは服の色、先の手前には手甲の銀、先の手ははだの色）。
 static func _arm(m: VoxelModel, shoulder: Vector3, hand: Vector3, tunic: Color) -> void:
 	var n := maxi(2, ceili(shoulder.distance_to(hand) * 3.0))
 	for i in n + 1:
@@ -472,11 +558,12 @@ static func _arm(m: VoxelModel, shoulder: Vector3, hand: Vector3, tunic: Color) 
 		if t > 0.72:
 			break
 		var p := shoulder.lerp(hand, t)
+		var seg_c := SILVER if t >= 0.52 else tunic
 		for dz in [-1, 0, 1]:
 			for dy in [-1, 0, 1]:
 				for dx in [-1, 0, 1]:
 					if absi(dx) + absi(dy) + absi(dz) <= 2:
-						m.set_voxel(Vector3i(p.round()) + Vector3i(dx, dy, dz), tunic)
+						m.set_voxel(Vector3i(p.round()) + Vector3i(dx, dy, dz), seg_c)
 	_ellipsoid(m, hand, Vector3.ONE * 1.6, SKIN)
 
 ## a から b までの棒（太さ w。剣の刃・杖・弦・矢）。
@@ -515,7 +602,7 @@ static func _pose(m: VoxelModel, s: Dictionary, held: String, pose: String) -> v
 		"cast":
 			_cast(m, tunic, orb_color(held))
 		"drink":
-			_drink(m, tunic)
+			_drink(m, s)
 		"climb":
 			# 両手を肩より上へ（崖のふちをつかむ・落ちていく）
 			_arm(m, SHOULDER_L, Vector3(3.5, 18.0, 29.0), tunic)
@@ -560,9 +647,9 @@ static func _cast(m: VoxelModel, tunic: Color, orb: Color) -> void:
 	_fill(m, Vector3i(22, 23, 33), Vector3i(23, 24, 34), orb.lightened(0.45))
 
 ## 薬を飲む：右手でびんを口もとへ。左手は下ろしたまま。
-static func _drink(m: VoxelModel, tunic: Color) -> void:
-	_rest_arm(m, 0, tunic)
-	_arm(m, SHOULDER_R, Vector3(17.5, 20.0, 20.0), tunic)
+static func _drink(m: VoxelModel, s: Dictionary) -> void:
+	_rest_arm(m, 0, s)
+	_arm(m, SHOULDER_R, Vector3(17.5, 20.0, 20.0), s["tunic"])
 	_ellipsoid(m, Vector3(16.0, 21.5, 22.5), Vector3(2.4, 2.4, 2.2), POTION)
 	_rod(m, Vector3(14.5, 19.5, 21.5), Vector3(14.0, 19.0, 21.0), GLASS_SHINE, 1)
 	m.set_voxel(Vector3i(17, 21, 24), GLASS_SHINE)
@@ -585,6 +672,9 @@ static func _lay_down(src: VoxelModel) -> VoxelModel:
 ## 何も持っていなければ、腕を足と逆にふる（手は2つ、そでは1つ）。left_forward は x の小さい側の足が前。
 static func _step(src: VoxelModel, held: String, left_forward: bool) -> VoxelModel:
 	var m := src.copy()
+	# 歩くときの足運びに合わせて、マントの裾も後ろ側を少し揺らす
+	var sway_x := Vector2i(14, 21) if left_forward else Vector2i(6, 13)
+	m.move_box(Vector3i(sway_x.x, 4, 2), Vector3i(sway_x.y, 8, 7), Vector3i(0, -1, 0))
 	for i in 2:
 		var dir := 1 if (i == 0) == left_forward else -1
 		var xr: Vector2i = LEG_X[i]

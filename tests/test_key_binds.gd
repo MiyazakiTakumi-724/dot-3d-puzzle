@@ -13,6 +13,9 @@ func test_defaults_keep_the_current_keys():
 	assert_eq(k.key_at("ladder", 0), KEY_F)
 	assert_eq(k.key_at("rope", 0), KEY_G)
 	assert_eq(k.key_at("descend", 0), KEY_C)
+	assert_eq(k.key_at("drop_down", 0), KEY_Q)
+	assert_eq(k.key_at("cam_left", 0), KEY_1)
+	assert_eq(k.key_at("cam_right", 0), KEY_2)
 	assert_eq(k.key_at("routes", 0), KEY_TAB)
 	assert_eq(k.action_of(KEY_ESCAPE), "")
 
@@ -69,3 +72,16 @@ func test_move_dir():
 	assert_eq(KeyBinds.move_dir(pad), Vector2.DOWN)
 	ev.physical_keycode = KEY_SPACE
 	assert_eq(KeyBinds.move_dir(ev), Vector2.ZERO)
+
+func test_echo_requires_allow_echo_flag():
+	var k := KeyBinds.new()
+	k.apply()
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_LEFT
+	ev.pressed = true
+	ev.echo = true
+	assert_eq(KeyBinds.move_dir(ev, false), Vector2.ZERO)
+	assert_eq(KeyBinds.move_dir(ev, true), Vector2.LEFT)
+	ev.physical_keycode = KEY_X
+	assert_false(KeyBinds.event_is(ev, "undo", false))
+	assert_true(KeyBinds.event_is(ev, "undo", true))

@@ -64,3 +64,37 @@ func test_keys_saved_with_progress():
 	var q := Progress.new()
 	q.load_file("user://test_progress_keys.json")
 	assert_eq(q.keys.key_at("undo", 0), KEY_U)
+	DirAccess.remove_absolute("user://test_progress_keys.json")
+
+func test_anim_speed_is_saved_and_clamped():
+	var p := Progress.new()
+	assert_eq(p.anim_speed, 0)
+	p.anim_speed = 1
+	p.save_file("user://test_progress_speed.json")
+	var q := Progress.new()
+	q.load_file("user://test_progress_speed.json")
+	assert_eq(q.anim_speed, 1)
+	DirAccess.remove_absolute("user://test_progress_speed.json")
+
+func test_cam_sensitivity_is_saved_and_scales():
+	var p := Progress.new()
+	assert_eq(p.cam_sens, 1)
+	assert_almost_eq(Progress.camera_sensitivity_scale(0), 0.5, 0.001)
+	assert_almost_eq(Progress.camera_sensitivity_scale(1), 1.0, 0.001)
+	assert_almost_eq(Progress.camera_sensitivity_scale(3), 2.0, 0.001)
+	p.cam_sens = 3
+	p.save_file("user://test_progress_camsens.json")
+	var q := Progress.new()
+	q.load_file("user://test_progress_camsens.json")
+	assert_eq(q.cam_sens, 3)
+	DirAccess.remove_absolute("user://test_progress_camsens.json")
+
+func test_gfx_quality_is_saved_and_clamped():
+	var p := Progress.new()
+	assert_eq(p.gfx_quality, 1)
+	p.gfx_quality = 0
+	p.save_file("user://test_progress_gfx.json")
+	var q := Progress.new()
+	q.load_file("user://test_progress_gfx.json")
+	assert_eq(q.gfx_quality, 0)
+	DirAccess.remove_absolute("user://test_progress_gfx.json")

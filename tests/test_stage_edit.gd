@@ -124,7 +124,7 @@ func test_problems_block_testing():
 	e.apply("flag", Vector2i(5, 5))
 	assert_eq(e.problem(), "")
 	e.d["objectives"] = ["defeat"]
-	assert_ne(e.problem(), "", "敵がいないと「敵を全員倒す」にできない")
+	assert_ne(e.problem(), "", "敵がいないと「敵をすべて倒す」にできない")
 	e.apply("boar", Vector2i(4, 1))
 	assert_eq(e.problem(), "")
 	e.apply("teleport", Vector2i(0, 3))
@@ -163,7 +163,7 @@ func test_maker_clear_sets_best_and_save_list_newest_first():
 	var b := CustomStages.save(d2, "", dir)
 	var l := CustomStages.list(dir)
 	assert_eq(l.size(), 2)
-	assert_eq(CustomStages.load_dict(a, dir)["best"], 10)
+	assert_eq(int(CustomStages.load_dict(a, dir)["best"]), 10)
 	assert_ne(a, b)
 	for f in l:
 		CustomStages.remove(f["id"], dir)
@@ -215,3 +215,87 @@ func test_new_enemies_can_be_placed_and_set_up() -> void:
 	assert_eq(StageEdit.group_of("wolf"), 2)
 	var p := PuzzleState.create(StageData.from_dict(e.d))
 	assert_eq(p.enemies.size(), 2)
+
+func test_ball_coexistence_double_crates_and_slope_auto_raise() -> void:
+	var e := StageEdit.blank(6)
+	assert_true(e.apply("platform", Vector2i(2, 2)))
+	assert_true(e.apply("crate", Vector2i(2, 2)), "浮き足場の下にも木の箱を置ける")
+	assert_true(e.apply("crate", Vector2i(2, 2)), "木の箱は2段まで積める")
+	assert_false(e.apply("crate", Vector2i(2, 2)), "3段目は積めない")
+	assert_true(e.erase(Vector2i(2, 2)), "消すは上の浮き足場から先に消す")
+	assert_eq(e.d["entities"][e.entity_at(Vector2i(2, 2))]["type"], "crate")
+	assert_true(e.apply("slope", Vector2i(1, 2)))
+	assert_eq(e.height(Vector2i(1, 2)), 1, "高さ0に坂を置くと自動で高さ1になる")
+	assert_true(e.apply("ball", Vector2i(3, 2)))
+	var p := PuzzleState.create(e.stage())
+	assert_true(p.balls.has(Vector3i(3, 2, 0)))
+
+func test_inspector_mutators_and_orphaned_magnet_warning() -> void:
+	var e := StageEdit.blank(6)
+	e.apply("archer", Vector2i(1, 1))
+	var a := e.entity_at(Vector2i(1, 1))
+	e.toggle_archer_rotate(a)
+	assert_eq(e.d["entities"][a]["rotate"], 1)
+	e.toggle_archer_rotate(a)
+	assert_eq(e.d["entities"][a]["rotate"], -1)
+	e.toggle_archer_rotate(a)
+	assert_eq(e.d["entities"][a]["rotate"], 0)
+	e.set_phase(a, 1)
+	assert_eq(e.d["entities"][a]["phase"], 1)
+	e.apply("gate", Vector2i(2, 1))
+	var g := e.entity_at(Vector2i(2, 1))
+	e.toggle_gate_invert(g)
+	assert_true(e.d["entities"][g]["invert"])
+	e.apply("magnet", Vector2i(4, 1))
+	assert_true(e.warnings().has("門が押し板や水晶とつながっていない"))
+	assert_false(e.warnings().any(func(w): return w.begins_with("磁石")))
+	var m := e.entity_at(Vector2i(4, 1))
+	e.d["entities"][m]["channel"] = "z"
+	assert_has(e.warnings(), "磁石が押し板や水晶とつながっていない")
+
+func test_resize_preserves_hero_safely() -> void:
+	var e := StageEdit.blank(7)
+	e.apply("flag", Vector2i(4, 4))
+	e.apply("hero", Vector2i(6, 6))
+	e.apply("tree", Vector2i(0, 0))
+	e.resize(5)
+	var h := e.hero_cell()
+	assert_ne(h, Vector2i(-1, -1))
+	assert_eq(e.obj(Vector2i(0, 0)), "T", "空きマスがあれば木を壊さず別の場所へ主人公を置く")
+	assert_eq(e.problem(), "")
+
+func test_export_and_import_code_roundtrip() -> void:
+	var e := StageEdit.blank(6)
+	e.d["name"] = "共有テスト"
+	e.d["theme"] = "lava"
+	e.d["hero_ball"] = false
+	e.d["start_dir"] = "E"
+	e.apply("ball", Vector2i(2, 2))
+	var code := CustomStages.export_code(e.d)
+	assert_true(code.begins_with(CustomStages.SHARE_PREFIX))
+	var back := CustomStages.import_code(code)
+	assert_false(back.is_empty())
+	assert_eq(back["name"], "共有テスト")
+	assert_eq(back["theme"], "lava")
+	assert_false(back["hero_ball"])
+	assert_eq(back["start_dir"], "E")
+	assert_eq(back["entities"].size(), 1)
+	assert_true(CustomStages.import_code("invalid-data").is_empty())
+
+func test_set_result_records_solution_and_roundtrip_extra_fields() -> void:
+	var e := StageEdit.blank(5)
+	e.d["points"] = "テストのポイント"
+	e.d["start_ladders"] = 2
+	e.d["start_ropes"] = 1
+	e.set_result(6, ["E", "E", "S", "S", "E", "S"])
+	assert_eq(e.d["best"], 6)
+	assert_eq(e.d.get("solution", []), ["E", "E", "S", "S", "E", "S"])
+	e.set_result(8, ["E", "S", "E", "S", "E", "S", "E", "S"])
+	assert_eq(e.d["best"], 6)
+	assert_eq(e.d.get("solution", []).size(), 6, "遅い手順では上書きしない")
+	var code := CustomStages.export_code(e.d)
+	var back := CustomStages.import_code(code)
+	assert_eq(back.get("points", ""), "テストのポイント")
+	assert_eq(back.get("start_ladders", 0), 2)
+	assert_eq(back.get("start_ropes", 0), 1)
+	assert_eq(back.get("solution", []), ["E", "E", "S", "S", "E", "S"])

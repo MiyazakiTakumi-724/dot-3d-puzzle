@@ -405,3 +405,33 @@ func test_block_reason():
 	assert_eq(_state(["00"], ["@."], [{"type": "slope", "cells": [[1, 0]], "dir": "E"}]).block_reason(E), "坂はすべって歩けない")
 	assert_eq(_state(["00"], ["@."], [{"type": "gate", "cell": [1, 0], "channel": "a"}]).block_reason(E), "門が閉じている")
 	assert_eq(_state(["01"], ["@."]).block_reason(E), "", "歩ければ空")
+
+func test_start_ladders_and_ropes_from_stage_data():
+	var p := _state(["033"], ["@.."], [], {"hero_ball": false, "start_ladders": 2, "start_ropes": 1})
+	assert_eq(p.ladders_held, 2)
+	assert_eq(p.ropes_held, 1)
+	assert_true(p.can_ladder(E))
+	assert_true(p.ladder(E))
+	assert_eq(p.ladders_held, 1)
+
+func test_softlock_hint_detects_no_moves_and_lost_attack_means():
+	var trap := _state(["04"], ["@."], [{"type": "crumble", "cells": [[0, 0]]}], {"hero_ball": false})
+	assert_eq(trap.softlock_hint(), "", "開始直後は警告を出さない")
+	assert_false(trap.drop(E))
+	var box_lost := StageData.from_dict({
+		"heights": ["0000"],
+		"objects": ["@.~."],
+		"hero_ball": false,
+		"objectives": ["defeat"],
+		"entities": [
+			{"type": "crate", "cells": [[1, 0]]},
+			{"type": "slime", "path": [[3, 0]]}
+		]
+	})
+	var p := PuzzleState.create(box_lost)
+	assert_eq(p.softlock_hint(), "")
+	assert_true(p.move(E))
+	assert_eq(p.softlock_hint(), "敵を倒す手段がなくなった")
+	var p3 := _state(["30"], ["@."], [], {"hero_ball": false})
+	assert_true(p3.move(E))
+	assert_eq(p3.softlock_hint(), "動ける手がなくなった")

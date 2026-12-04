@@ -181,6 +181,7 @@ const DECO_BIAS := 5
 static func build(map: HeightMap, camera: StackCamera, parent: Node2D, deco: Dictionary = {}) -> void:
 	# 地面に落ちる木や崖の影（2026-11-26）。エリアの地面の柱で1つの材質を使う
 	var shade := ShadowMap.material(map, deco)
+	shade.set_shader_parameter("detail_level", float(deco.get("detail_level", 1.0)))
 	for y in map.size.y:
 		for x in map.size.x:
 			var cell := Vector2i(x, y)
@@ -189,9 +190,10 @@ static func build(map: HeightMap, camera: StackCamera, parent: Node2D, deco: Dic
 				continue
 			var h := map.get_height(cell)
 			var bottom := 0 if keys[0] == "wall" else column_bottom(map, cell, deco)
-			var s := _place(parent, camera, cell, bottom, 0, _cached(keys[0]))
+			var is_column := keys[0].begins_with("ground/") or keys[0].begins_with("water/") or keys[0].begins_with("lava/")
+			var s := _place(parent, camera, cell, bottom, -2 if is_column else 0, _cached(keys[0]))
 			var ground := keys[0].begins_with("ground/")
-			if ground or keys[0].begins_with("water/") or keys[0].begins_with("lava/"):
+			if is_column:
 				# 上の面の模様と影（ShadowMap・shadow.gdshader）。水と溶岩の面は WATER_DROP_PX 低い
 				s.material = shade
 				s.shade_on = true
@@ -237,15 +239,15 @@ static func add_tufts(s: StackSprite, map: HeightMap, deco: Dictionary, cell: Ve
 		var n: Vector2i = cell + d
 		if not map.is_water(n) or map.get_height(n) > h:
 			continue
-		for k in 2:
+		for k in 3:
 			var side := Vector2(-d.y, d.x) * rng.randf_range(-6.0, 6.0)
 			var base := Vector2(d) * rng.randf_range(4.0, 6.5) + side
-			t.clump(base, 4, rng.randf_range(3.2, 5.2), REED_BASE, REED_TIP, rng, 0.45)
-	var clumps := rng.randi_range(0, 2) if surf == "grass" else rng.randi_range(0, 1)
+			t.clump(base, 4, rng.randf_range(3.2, 5.4), REED_BASE, REED_TIP, rng, 0.45)
+	var clumps := rng.randi_range(2, 4) if surf == "grass" else (rng.randi_range(1, 3) if surf == "moss" else rng.randi_range(1, 2))
 	for k in clumps:
-		t.clump(Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)), 3, rng.randf_range(1.5, 2.7),
-			g.darkened(0.4), g.lightened(0.16), rng, 0.0)
-	if surf == "grass" and rng.randf() < 0.18:
+		t.clump(Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)), 3, rng.randf_range(1.6, 2.8),
+			g.darkened(0.4), g.lightened(0.18), rng, 0.0)
+	if surf == "grass" and rng.randf() < 0.26:
 		for k in rng.randi_range(1, 2):
 			var base := Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0))
 			var l := rng.randf_range(1.5, 2.6)
@@ -329,6 +331,8 @@ static func surface(theme: String, h: int, kind: String = "") -> String:
 	if kind == "paving" or theme == "tower":
 		return "stone"
 	match theme:
+		"hill":
+			return "alpine" if h >= 3 else "grass"
 		"mountain":
 			return "snow" if h >= 6 else "alpine"
 		"lava":

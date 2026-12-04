@@ -65,3 +65,38 @@ func test_continue_id():
 	for id in Regions.main_ids():
 		p.best[id] = 10
 	assert_eq(Regions.continue_id(p), Regions.last_id(), "全部クリアしたら最後の面")
+
+func test_parallel_stage_unlock_from_stage_six_and_new_regions():
+	var p := Progress.new()
+	for id in ["01", "02", "03", "04", "05"]:
+		p.best[id] = 5
+	assert_true(Regions.unlocked(p, "06"))
+	assert_false(Regions.unlocked(p, "07"))
+	p.best["06"] = 5
+	assert_true(Regions.unlocked(p, "07"))
+	assert_true(Regions.unlocked(p, "08"), "06 以降は1面クリアで2つ先まで開く")
+	for id in ["07", "08", "09", "10"]:
+		p.best[id] = 5
+	assert_true(Regions.unlocked(p, "11"))
+	assert_true(Regions.unlocked(p, "12"), "新しい地方に入ると最初の2面が開く")
+	assert_false(Regions.unlocked(p, "20"), "ぬしの面はすぐには開かない")
+
+func test_total_stars_shards_and_completion_helpers():
+	var p := Progress.new()
+	assert_eq(Regions.total_stars(p), 0)
+	assert_eq(Regions.total_shards(p), 0)
+	assert_false(Regions.all_cleared(p))
+	assert_false(Regions.all_stars(p))
+	var s1 := StageData.load_file("res://stages/01.json")
+	p.best["01"] = s1.best
+	p.shards["01"] = true
+	assert_eq(Regions.total_stars(p), 3)
+	assert_eq(Regions.total_shards(p), 1)
+	for id in Regions.main_ids():
+		var s := StageData.load_file("res://stages/%s.json" % id)
+		p.best[id] = s.best
+	assert_false(Regions.all_cleared(p), "裏ステージ未クリアなら完全クリアではない")
+	assert_true(Regions.all_stars(p))
+	for id in Regions.all_ids():
+		p.best[id] = 1
+	assert_true(Regions.all_cleared(p))

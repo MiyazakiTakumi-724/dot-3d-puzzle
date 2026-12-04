@@ -60,8 +60,8 @@ static func solve(stage: StageData, max_states := 3000000, need_shard := false) 
 ## ステージにない道具・足場の行動は試さない。
 static func _useful_actions(stage: StageData) -> Array:
 	var platform := false
-	var ladder := false
-	var rope := false
+	var ladder := stage.start_ladders > 0
+	var rope := stage.start_ropes > 0
 	for e in stage.entities:
 		if e["type"] == "item" and e.get("kind", "") == "rope":
 			rope = true

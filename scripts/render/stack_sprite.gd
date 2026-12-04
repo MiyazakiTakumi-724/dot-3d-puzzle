@@ -10,6 +10,8 @@ var base_height: int = 0
 var lift_px: float = 0.0  ## 段とは別に浮かせる量（落下中の鉄球など）
 var draw_bias: int = 0  ## 同じ奥行きのとき、大きい方を後に描く
 var turn := 0.0  ## 模型の向き（ワールドでの回転、ラジアン）。模型の前（+y）を向けたい方へ回すのに使う
+var stretch := 1.0  ## 輪切りの間の詰め方（着地で縮む・飛び上がりで伸びる）
+var draw_offset := Vector2.ZERO  ## 画面のずれ（歩きの揺れ・押し出しなど）
 ## true なら立っているマスの中心で奥行きを決める（動くもの用）。
 ## マスの奥側に立っても、足元の床より後に描かれるようにするため。
 var sort_by_cell := false
@@ -149,13 +151,18 @@ func refresh() -> void:
 	if not visible:
 		return
 	var depth := camera.depth_key(world_pos)
+	var bias := draw_bias
 	if sort_by_cell:
+		var own := HeightMap.world_to_cell(world_pos)
+		var own_depth := camera.depth_key(HeightMap.cell_center(own))
 		var m := _sort_map()
 		if m != null:
 			depth = sort_depth(camera, m, world_pos, base_height, sort_radius)
 		else:
-			depth = camera.depth_key(HeightMap.cell_center(HeightMap.world_to_cell(world_pos)))
-	z_index = clampi(int(depth) * Z_PER_PX + draw_bias, -4000, 4000)
+			depth = own_depth
+		if depth > own_depth + 0.01 and bias <= 3:
+			bias = 0
+	z_index = clampi(roundi(depth) * Z_PER_PX + bias, -4000, 4000)
 	if needs_redraw() or not was_visible:
 		queue_redraw()
 
@@ -201,13 +208,13 @@ func _draw() -> void:
 		_draw_layers(turn - camera.angle, shade_layer + 1, layer_count())
 		_draw_tufts()
 	else:
-		_draw_stack(turn - camera.angle)
+		_draw_stack(turn - camera.angle, 0, stretch, draw_offset)
 		_draw_rim()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## from 枚目から to 枚目の手前までの輪切りを描く（ふちなし、詰めない）。
 func _draw_layers(rot: float, from: int, to: int) -> void:
-	var s := Vector2.ONE * voxel_scale
+	var s := Vector2.ONE * (voxel_scale * (1.03 if shade_on else 1.0))
 	for i in range(from, to):
 		draw_set_transform(_layer_pos(i, 0, 1.0), rot, s)
 		_draw_slice(i)
@@ -250,7 +257,7 @@ func _draw_shade() -> void:
 	if not shade_on:
 		return
 	draw_set_transform(Vector2(0, -shade_layer), -camera.angle, Vector2.ONE)
-	draw_texture_rect(ShadowMap.white(), Rect2(-8, -8, 16, 16), false, ShadowMap.cell_code(shade_cell, shade_height))
+	draw_texture_rect(ShadowMap.white(), Rect2(-8.24, -8.24, 16.48, 16.48), false, ShadowMap.cell_code(shade_cell, shade_height))
 
 ## 上の面のふちの明るい線（地面の柱だけ）。
 func _draw_rim() -> void:
@@ -259,10 +266,10 @@ func _draw_rim() -> void:
 	draw_set_transform(Vector2(0, -rim_layer), -camera.angle, Vector2.ONE)
 	var w := 1.0 / StackCamera.PIXEL_SCALE  # 本当の画面の1px
 	if rim_sides & 1:
-		draw_rect(Rect2(-8, -8, 16, w), rim_color)
+		draw_rect(Rect2(-8.24, -8.24, 16.48, w), rim_color)
 	if rim_sides & 2:
-		draw_rect(Rect2(8 - w, -8, w, 16), rim_color)
+		draw_rect(Rect2(8.24 - w, -8.24, w, 16.48), rim_color)
 	if rim_sides & 4:
-		draw_rect(Rect2(-8, 8 - w, 16, w), rim_color)
+		draw_rect(Rect2(-8.24, 8.24 - w, 16.48, w), rim_color)
 	if rim_sides & 8:
-		draw_rect(Rect2(-8, -8, w, 16), rim_color)
+		draw_rect(Rect2(-8.24, -8.24, w, 16.48), rim_color)

@@ -10,6 +10,7 @@ extends CanvasLayer
 signal test_requested
 signal saved
 signal closed
+signal cam_turn(sign_: float)
 
 const GOLD := Color("ffd23f")
 const DIM := Color(0.8, 0.83, 0.9)
@@ -39,24 +40,39 @@ var _cursor_icon: TextureRect
 ## いまカーソルが指しているマス（箱庭の上でなければ NO_CELL）
 var hover := PuzzleState.NO_CELL
 ## 左の帯の幅
-const LEFT_W := 80
+const LEFT_W := 88
 var _status: Label
 var _help: Label
+var _undo_button: Button
+var _solve_button: Button
 var _try_button: Button
 var _save_button: Button
 # 設定の窓
 var _settings: Control
 var _size_label: Label
 var _par_label: Label
+var _theme_button: Button
+var _ball_button: Button
+var _dir_button: Button
+var _ladder_label: Label
+var _rope_label: Label
 var _goal_button: Button
 var _defeat_button: Button
 var _name_edit: LineEdit
+var _points_edit: LineEdit
 # 選んだ物の窓
 var _inspector: PanelContainer
 var _insp_box: VBoxContainer
-# 注意の窓
+# 注意の窓・破棄確認の窓
 var _warning: Control
 var _warning_text: Label
+var _confirm_exit: Control
+# 元に戻す履歴・変更状態・解析メモ
+const MAX_UNDO := 40
+var _undo_stack: Array = []
+var _dirty := false
+var _solver_note := ""
+var _solver_warn := false
 # ダブルクリックの1回目で変えた分を戻すため
 var _before := {}
 var _before_cell := Vector2i(-99, -99)
@@ -113,17 +129,21 @@ func _build() -> void:
 	_bar(Vector2(0, 0), Vector2(320, 16))
 	_bar(Vector2(0, 16), Vector2(LEFT_W, 139))
 	_bar(Vector2(0, 155), Vector2(320, 25))
-	# 上：設定・いまの様子・ためす・保存・もどる
-	_button("設定", Vector2(2, 1), 34, func(): open_settings())
-	_status = _label(Vector2(40, 2), 152, "", DIM)
+	# 上：設定・いまの様子・もどす・最短・ためす・保存・もどる
+	_button("設定", Vector2(2, 1), 26, func(): open_settings())
+	_status = _label(Vector2(30, 2), 112, "", DIM)
 	_status.clip_text = true
-	_try_button = _button("ためす", Vector2(196, 1), 36, func(): _try())
-	_save_button = _button("保存", Vector2(236, 1), 36, func(): _save())
-	_button("もどる", Vector2(276, 1), 40, func(): closed.emit())
+	_status.mouse_filter = Control.MOUSE_FILTER_PASS
+	_undo_button = _button("もどす", Vector2(144, 1), 36, func(): undo())
+	_solve_button = _button("最短", Vector2(182, 1), 28, func(): _check_solver())
+	_solve_button.tooltip_text = "手数を計算してクリアできるか調べる"
+	_try_button = _button("ためす", Vector2(212, 1), 36, func(): _try())
+	_save_button = _button("保存", Vector2(250, 1), 28, func(): _save())
+	_button("もどる", Vector2(280, 1), 38, func(): _request_close())
 	# 左：道具（上のタブで 地面・ギミック・敵・道具・主人公と旗 に分ける。2026-11-27 の4回目の直し）
 	for i in StageEdit.GROUPS.size():
 		var g: Array = StageEdit.GROUPS[i]
-		var tb := _icon_button(g[1], Vector2(i * 16, 17), func(): _set_group(i))
+		var tb := _icon_button(g[1], Vector2(4 + i * 16, 17), func(): _set_group(i))
 		tb.tooltip_text = g[0]
 		tb.mouse_entered.connect(func(): _group_label.text = g[0])
 		tb.mouse_exited.connect(func(): _group_label.text = StageEdit.GROUPS[group][0])
@@ -146,11 +166,14 @@ func _build() -> void:
 	_cursor_icon.size = Vector2(14, 14)
 	_cursor_icon.visible = false
 	add_child(_cursor_icon)
-	# 下：操作の案内（2行）
-	_help = _label(Vector2(4, 156), 312, "", DIM)
+	# 下：操作の案内（2行）とカメラ回転ボタン
+	_help = _label(Vector2(4, 156), 274, "", DIM)
+	_button("↺", Vector2(280, 158), 18, func(): cam_turn.emit(1.0))
+	_button("↻", Vector2(300, 158), 18, func(): cam_turn.emit(-1.0))
 	_build_inspector()
 	_build_settings()
 	_build_warning()
+	_build_confirm_exit()
 
 ## アイコンだけのボタン（タブ）。
 func _icon_button(id: String, pos: Vector2, on_press: Callable) -> Button:
@@ -167,7 +190,7 @@ func _icon_button(id: String, pos: Vector2, on_press: Callable) -> Button:
 
 ## 道具の行（アイコンと名前）。
 func _tool_row(t: String, parent: Control) -> Button:
-	var b := _button(StageEdit.TOOLS[t][0], Vector2.ZERO, LEFT_W - 12, func(): tool = t; _refresh(), parent)
+	var b := _button(StageEdit.TOOLS[t][0], Vector2.ZERO, LEFT_W - 14, func(): tool = t; _refresh(), parent)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size.y = 16
 	for st in ["normal", "hover", "pressed", "disabled"]:
@@ -220,8 +243,8 @@ func _fill_tools() -> void:
 func _build_inspector() -> void:
 	_inspector = PanelContainer.new()
 	_inspector.add_theme_stylebox_override("panel", _panel_style())
-	_inspector.position = Vector2(214, 20)
-	_inspector.custom_minimum_size = Vector2(104, 0)
+	_inspector.position = Vector2(204, 18)
+	_inspector.custom_minimum_size = Vector2(114, 0)
 	_inspector.mouse_filter = Control.MOUSE_FILTER_STOP
 	_inspector.visible = false
 	_root.add_child(_inspector)
@@ -233,7 +256,7 @@ func _insp_label(text: String, col := Color.WHITE, large := false) -> Label:
 	var l := UiText.label(large)
 	l.text = text
 	l.modulate = col
-	l.custom_minimum_size = Vector2(94, 0)
+	l.custom_minimum_size = Vector2(102, 0)
 	l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_insp_box.add_child(l)
 	return l
@@ -270,6 +293,11 @@ func _insp_stepper(title: String, value: int, on_step: Callable) -> void:
 			h.add_child(v)
 	_insp_box.add_child(h)
 
+func _insp_edit(fn: Callable) -> void:
+	_push_undo()
+	fn.call()
+	_changed()
+
 func _refresh_inspector() -> void:
 	_clear(_insp_box)
 	_inspector.visible = selected >= 0
@@ -282,32 +310,50 @@ func _refresh_inspector() -> void:
 		"route":
 			_insp_label("道：%dマス" % e["path"].size())
 			_insp_button("動き：" + ("往復" if e.get("mode", "pingpong") == "pingpong" else "一周"),
-				func(): edit.toggle_mode(selected); _changed())
+				func(): _insp_edit(func(): edit.toggle_mode(selected)))
 			_insp_button("道を消す", func():
+				var pre := edit.d.duplicate(true)
 				if edit.route_clear(selected):
+					_push_undo_snap(pre)
 					_changed())
 		"beetle":
 			_insp_label("道：%dマス" % e["path"].size())
 			_insp_button("動き：" + ("往復" if e.get("mode", "pingpong") == "pingpong" else "一周"),
-				func(): edit.toggle_mode(selected); _changed())
-			_insp_stepper("殻が開く間", int(e.get("period", 3)), func(k): edit.set_period(selected, k); _changed())
+				func(): _insp_edit(func(): edit.toggle_mode(selected)))
+			_insp_stepper("開く間隔", int(e.get("period", 3)), func(k): _insp_edit(func(): edit.set_period(selected, k)))
+			_insp_stepper("ずれ", int(e.get("phase", 0)), func(k): _insp_edit(func(): edit.set_phase(selected, k)))
 			_insp_button("道を消す", func():
+				var pre := edit.d.duplicate(true)
 				if edit.route_clear(selected):
+					_push_undo_snap(pre)
 					_changed())
 		"shadow":
-			_insp_button("まね：" + ("逆の向き" if e.get("mirror", false) else "同じ向き"), func(): edit.turn(selected); _changed())
+			_insp_button("まね：" + ("逆の向き" if e.get("mirror", false) else "同じ向き"), func(): _insp_edit(func(): edit.turn(selected)))
 		"link":
 			var n := edit.links_of(selected).size()
 			_insp_label("つないだ物：%d" % n if n > 0 else "まだ何ともつながっていない", Color.WHITE if n > 0 else WARN)
 		"archer":
-			_insp_button("向き：" + StageEdit.DIR_LABEL[e.get("dir", "S")], func(): edit.turn(selected); _changed())
-			_insp_stepper("撃つ間", int(e.get("period", 2)), func(k): edit.set_period(selected, k); _changed())
+			_insp_button("向き：" + StageEdit.DIR_LABEL[e.get("dir", "S")], func(): _insp_edit(func(): edit.turn(selected)))
+			var rot := int(e.get("rotate", 0))
+			var rot_lbl := "回らない" if rot == 0 else ("右回り" if rot > 0 else "左回り")
+			_insp_button("回転：" + rot_lbl, func(): _insp_edit(func(): edit.toggle_archer_rotate(selected)))
+			_insp_stepper("撃つ間隔", int(e.get("period", 2)), func(k): _insp_edit(func(): edit.set_period(selected, k)))
+			_insp_stepper("ずれ", int(e.get("phase", 0)), func(k): _insp_edit(func(): edit.set_phase(selected, k)))
 		"dir":
-			_insp_button("向き：" + StageEdit.DIR_LABEL[e.get("dir", "S")], func(): edit.turn(selected); _changed())
+			_insp_button("向き：" + StageEdit.DIR_LABEL[e.get("dir", "S")], func(): _insp_edit(func(): edit.turn(selected)))
 		"mirror":
-			_insp_button("向きを変える（" + e.get("kind", "/") + "）", func(): edit.turn(selected); _changed())
+			_insp_button("向きを変える（" + e.get("kind", "/") + "）", func(): _insp_edit(func(): edit.turn(selected)))
 		"lift":
-			_insp_stepper("上の高さ", int(e.get("high", 1)), func(k): edit.lift_high(selected, k); _changed())
+			_insp_stepper("下の高さ", int(e.get("low", 0)), func(k): _insp_edit(func(): edit.lift_low(selected, k)))
+			_insp_stepper("上の高さ", int(e.get("high", 1)), func(k): _insp_edit(func(): edit.lift_high(selected, k)))
+		"gate":
+			_insp_button("はじめ：" + ("開いている" if bool(e.get("invert", false)) else "閉じている"),
+				func(): _insp_edit(func(): edit.toggle_gate_invert(selected)))
+		"platform":
+			_insp_stepper("高さ", int(e.get("h", 2)), func(k): _insp_edit(func(): edit.platform_height(selected, k)))
+		"teleport":
+			var cnt: int = (e.get("cells", []) as Array).size()
+			_insp_label("ペア：%d / 2" % cnt if cnt == 2 else "ペア：1 / 2（もう1つ置く）", Color.WHITE if cnt == 2 else WARN)
 	_insp_button("決める（Enter）", func(): select(-1))
 
 # ---- 設定の窓（広さ・目標ターン・名前・目標） ----
@@ -315,12 +361,14 @@ func _refresh_inspector() -> void:
 func _build_settings() -> void:
 	_settings = _modal()
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _panel_style())
-	p.position = Vector2(55, 28)
-	p.custom_minimum_size = Vector2(210, 0)
+	var st := _panel_style()
+	st.set_content_margin_all(4)
+	p.add_theme_stylebox_override("panel", st)
+	p.position = Vector2(42, 10)
+	p.custom_minimum_size = Vector2(236, 0)
 	_settings.add_child(p)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 2)
 	p.add_child(v)
 	var title := UiText.label(true)
 	title.text = "ステージの設定"
@@ -328,32 +376,58 @@ func _build_settings() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	var row := _row(v, "名前")
-	_name_edit = LineEdit.new()
-	UiText.style(_name_edit)
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.1, 0.11, 0.17)
-	box.border_color = Color(0.45, 0.5, 0.62)
-	box.set_border_width_all(1)
-	box.content_margin_left = 3
-	_name_edit.add_theme_stylebox_override("normal", box)
-	_name_edit.add_theme_stylebox_override("focus", box)
-	_name_edit.custom_minimum_size = Vector2(140, 0)
-	_name_edit.max_length = 16
-	_name_edit.text_changed.connect(func(t): edit.d["name"] = t; _refresh())
+	_name_edit = _line_edit(16, "name")
 	row.add_child(_name_edit)
+	row = _row(v, "メモ")
+	_points_edit = _line_edit(48, "points", "一言ポイント・説明（任意）")
+	row.add_child(_points_edit)
 	row = _row(v, "広さ")
-	_size_label = _stepper(row, func(k): _resize(k))
-	row = _row(v, "目標ターン")
-	_par_label = _stepper(row, func(k): _par(k))
+	_size_label = _stepper(row, func(k): _resize(k), 28.0)
+	_row_tag(row, "目標")
+	_par_label = _stepper(row, func(k): _par(k), 20.0)
+	row = _row(v, "見た目")
+	_theme_button = _row_button(row, "草原", _cycle_theme)
+	_row_tag(row, "向き")
+	_dir_button = _row_button(row, "南", _cycle_start_dir)
+	row = _row(v, "初期の鉄球")
+	_ball_button = _row_button(row, "持っている", _toggle_hero_ball)
+	row = _row(v, "初期道具")
+	_row_tag(row, "はしご")
+	_ladder_label = _stepper(row, func(k): _step_start_item("start_ladders", k), 14.0)
+	_row_tag(row, "縄")
+	_rope_label = _stepper(row, func(k): _step_start_item("start_ropes", k), 14.0)
 	row = _row(v, "目標")
 	_goal_button = _row_button(row, "旗まで", func(): _toggle_goal("goal"))
-	_defeat_button = _row_button(row, "敵を全員倒す", func(): _toggle_goal("defeat"))
+	_defeat_button = _row_button(row, "敵をすべて倒す", func(): _toggle_goal("defeat"))
 	var close := Button.new()
 	close.text = "閉じる（Esc）"
 	UiText.style_button(close)
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(func(): Sfx.play("ui_close"); close_settings())
 	v.add_child(close)
+
+func _line_edit(max_len: int, field: String, placeholder := "") -> LineEdit:
+	var le := LineEdit.new()
+	UiText.style(le)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.1, 0.11, 0.17)
+	box.border_color = Color(0.45, 0.5, 0.62)
+	box.set_border_width_all(1)
+	box.content_margin_left = 3
+	le.add_theme_stylebox_override("normal", box)
+	le.add_theme_stylebox_override("focus", box)
+	le.custom_minimum_size = Vector2(162, 0)
+	le.max_length = max_len
+	if placeholder != "":
+		le.placeholder_text = placeholder
+	le.text_changed.connect(func(t): edit.d[field] = t; _dirty = true; _refresh())
+	return le
+
+func _row_tag(row: HBoxContainer, text: String) -> void:
+	var l := UiText.label()
+	l.text = text
+	l.modulate = DIM
+	row.add_child(l)
 
 ## 画面をうすく暗くして、下の箱庭をクリックできなくする窓の土台。
 func _modal() -> Control:
@@ -385,10 +459,10 @@ func _row_button(row: HBoxContainer, text: String, on_press: Callable) -> Button
 	row.add_child(b)
 	return b
 
-func _stepper(row: HBoxContainer, on_step: Callable) -> Label:
+func _stepper(row: HBoxContainer, on_step: Callable, w := 36.0) -> Label:
 	_row_button(row, "−", func(): on_step.call(-1))
 	var l := UiText.label()
-	l.custom_minimum_size = Vector2(36, 0)
+	l.custom_minimum_size = Vector2(w, 0)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(l)
 	_row_button(row, "＋", func(): on_step.call(1))
@@ -431,18 +505,54 @@ func _build_warning() -> void:
 	_row_button(h, "直す（Esc）", func(): _warning.visible = false)
 	_row_button(h, "このままためす", func(): _warning.visible = false; test_requested.emit())
 
+func _build_confirm_exit() -> void:
+	_confirm_exit = _modal()
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _panel_style())
+	p.position = Vector2(50, 48)
+	p.custom_minimum_size = Vector2(220, 0)
+	_confirm_exit.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	var title := UiText.label(true)
+	title.text = "保存していない変更がある"
+	title.modulate = WARN
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var msg := UiText.label()
+	msg.text = "このままもどると、保存していない変更は消える。"
+	msg.custom_minimum_size = Vector2(210, 0)
+	msg.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	v.add_child(msg)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	_row_button(h, "つづける（Esc）", func(): _confirm_exit.visible = false)
+	_row_button(h, "保存せずもどる", func(): _confirm_exit.visible = false; _dirty = false; closed.emit())
+
 # ---- 開く・描き直す ----
 
 ## 作り始める（d が空なら新しいステージ）。
 func open_edit(e: StageEdit, id := "") -> void:
+	var same_edit := (e == edit)
 	edit = e
 	custom_id = id
+	if not same_edit:
+		_undo_stack.clear()
+		_dirty = false
+		_solver_note = ""
+		_solver_warn = false
+	_before = {}
 	tested = int(e.d.get("best", 0)) > 0
 	visible = true
 	selected = -1
 	_settings.visible = false
 	_warning.visible = false
+	_confirm_exit.visible = false
 	_name_edit.text = e.d.get("name", "")
+	_points_edit.text = e.d.get("points", "")
 	if tool != "erase" and StageEdit.group_of(tool) >= 0:
 		group = StageEdit.group_of(tool)
 	_fill_tools()
@@ -466,6 +576,11 @@ func _refresh() -> void:
 	_group_label.text = StageEdit.GROUPS[group][0]
 	_size_label.text = "%d×%d" % [edit.size(), edit.size()]
 	_par_label.text = str(int(edit.d["par"]))
+	_theme_button.text = _theme_label(str(edit.d.get("theme", "grass")))
+	_ball_button.text = "持っている" if bool(edit.d.get("hero_ball", true)) else "持っていない"
+	_dir_button.text = StageEdit.DIR_LABEL.get(str(edit.d.get("start_dir", "S")), "南")
+	_ladder_label.text = str(int(edit.d.get("start_ladders", 0)))
+	_rope_label.text = str(int(edit.d.get("start_ropes", 0)))
 	_goal_button.modulate = GOLD if edit.d["objectives"].has("goal") else Color(0.6, 0.6, 0.65)
 	_defeat_button.modulate = GOLD if edit.d["objectives"].has("defeat") else Color(0.6, 0.6, 0.65)
 	var prob := edit.problem()
@@ -473,24 +588,34 @@ func _refresh() -> void:
 	if prob != "":
 		_status.text = prob
 		_status.modulate = WARN
+	elif _solver_note != "":
+		_status.text = _solver_note
+		_status.modulate = WARN if _solver_warn else GOLD
 	elif not warns.is_empty():
-		_status.text = "まだ決めていない所：%dつ" % warns.size()
+		_status.text = "未設定：%dか所" % warns.size()
 		_status.modulate = WARN
 	elif tested:
-		_status.text = "最短 %dターン・目標 %d" % [int(edit.d["best"]), int(edit.d["par"])]
+		_status.text = "最短 %d手・目標 %d" % [int(edit.d["best"]), int(edit.d["par"])]
 		_status.modulate = DIM
 	else:
-		_status.text = "ためしてクリアすると保存できる"
+		_status.text = "ためしてクリアで保存"
 		_status.modulate = DIM
+	_undo_button.disabled = _undo_stack.is_empty()
+	_solve_button.disabled = prob != ""
 	_try_button.disabled = prob != ""
 	_save_button.disabled = not tested or prob != ""
-	match edit.select_kind(selected) if selected >= 0 else "":
+	_status.tooltip_text = _status.text
+	var sk := edit.select_kind(selected) if selected >= 0 else ""
+	match sk:
 		"route", "beetle":
 			_help.text = "となりのマスをクリックで道をのばす　右クリック 1つ戻す\nダブルクリック・Enter 決める"
 		"link":
 			_help.text = "門・動く床・磁石をクリックでつなぐ（もう一度で外す）\nダブルクリック・Enter 決める"
+		"":
+			_help.text = _hover_text() + "\nダブルクリック 設定　X 戻す　右ドラッグ・1/2 回す"
 		_:
-			_help.text = _hover_text() + "\nダブルクリック 敵の動き・つなぎ先を決める　右ドラッグ 回す"
+			var et: String = edit.d["entities"][selected]["type"]
+			_help.text = "%sの設定中　右のパネルで変える\nEnter・Esc 決める" % StageEdit.NAMES.get(et, et)
 	_refresh_inspector()
 	_show_selection()
 
@@ -522,9 +647,38 @@ func _enemy_index(i: int) -> int:
 			n += 1
 	return n
 
+func _push_undo() -> void:
+	_push_undo_snap(edit.d.duplicate(true))
+
+func _push_undo_snap(snap: Dictionary) -> void:
+	_undo_stack.append(snap)
+	if _undo_stack.size() > MAX_UNDO:
+		_undo_stack.pop_front()
+
+func undo() -> bool:
+	if _undo_stack.is_empty() or _settings.visible or _warning.visible or _confirm_exit.visible:
+		return false
+	edit.d = _undo_stack.pop_back()
+	_before = {}
+	selected = mini(selected, edit.d["entities"].size() - 1)
+	_name_edit.text = edit.d.get("name", "")
+	_points_edit.text = edit.d.get("points", "")
+	tested = int(edit.d.get("best", 0)) > 0
+	_solver_note = ""
+	_solver_warn = false
+	_dirty = true
+	_apply_to_board()
+	_refresh()
+	Sfx.play("ui_close")
+	return true
+
 func _changed() -> void:
 	tested = false
 	edit.d["best"] = 0
+	edit.d.erase("solution")
+	_dirty = true
+	_solver_note = ""
+	_solver_warn = false
 	if selected >= edit.d["entities"].size():
 		selected = -1
 	_apply_to_board()
@@ -536,22 +690,73 @@ func _apply_to_board() -> void:
 		board.demo = true
 		board.spin = false
 
+func _theme_label(t: String) -> String:
+	for item in StageEdit.THEMES:
+		if item[0] == t:
+			return item[1]
+	return StageEdit.THEMES[0][1]
+
+func _cycle_theme() -> void:
+	_push_undo()
+	var cur := str(edit.d.get("theme", "grass"))
+	var idx := 0
+	for i in StageEdit.THEMES.size():
+		if StageEdit.THEMES[i][0] == cur:
+			idx = (i + 1) % StageEdit.THEMES.size()
+			break
+	edit.d["theme"] = StageEdit.THEMES[idx][0]
+	_dirty = true
+	_apply_to_board()
+	_refresh()
+
+func _toggle_hero_ball() -> void:
+	_push_undo()
+	edit.d["hero_ball"] = not bool(edit.d.get("hero_ball", true))
+	_changed()
+
+func _step_start_item(key: String, delta: int) -> void:
+	var cur := int(edit.d.get(key, 0))
+	var nxt := clampi(cur + delta, 0, 3)
+	if nxt == cur:
+		return
+	_push_undo()
+	edit.d[key] = nxt
+	_changed()
+
+func _cycle_start_dir() -> void:
+	_push_undo()
+	var k := StageEdit.DIR_NAMES.find(str(edit.d.get("start_dir", "S")))
+	edit.d["start_dir"] = StageEdit.DIR_NAMES[(k + 1) % 4]
+	_changed()
+
 func _resize(k: int) -> void:
-	edit.resize(edit.size() + k)
+	var nxt := clampi(edit.size() + k, StageEdit.MIN_SIZE, StageEdit.MAX_SIZE)
+	if nxt == edit.size():
+		return
+	_push_undo()
+	edit.resize(nxt)
 	selected = -1
 	_changed()
 
 func _toggle_goal(g: String) -> void:
 	var o: Array = edit.d["objectives"]
 	if o.has(g):
-		if o.size() > 1:
-			o.erase(g)
+		if o.size() <= 1:
+			return
+		_push_undo()
+		o.erase(g)
 	else:
+		_push_undo()
 		o.append(g)
 	_changed()
 
 func _par(k: int) -> void:
-	edit.d["par"] = clampi(int(edit.d["par"]) + k, maxi(1, int(edit.d.get("best", 0))), 99)
+	var nxt := clampi(int(edit.d["par"]) + k, maxi(1, int(edit.d.get("best", 0))), 99)
+	if nxt == int(edit.d["par"]):
+		return
+	_push_undo()
+	edit.d["par"] = nxt
+	_dirty = true
 	_refresh()
 
 # ---- 箱庭のクリック（main から） ----
@@ -569,6 +774,8 @@ func click_cell(c: Vector2i, double := false) -> void:
 		if c == _before_cell and not _before.is_empty() and StageEdit.from(_before).entity_at(c) >= 0:
 			edit.d = _before
 			_before = {}
+			if not _undo_stack.is_empty():
+				_undo_stack.pop_back()
 			_changed()
 		var i := edit.entity_at(c)
 		if i >= 0 and edit.select_kind(i) != "":
@@ -578,20 +785,26 @@ func click_cell(c: Vector2i, double := false) -> void:
 	if selected >= 0:
 		match edit.select_kind(selected):
 			"route", "beetle":
+				var pre := edit.d.duplicate(true)
 				if edit.route_click(selected, c):
+					_push_undo_snap(pre)
 					Sfx.play("push")
 					_changed()
 				return
 			"link":
+				var pre := edit.d.duplicate(true)
 				if edit.link_click(selected, c):
+					_push_undo_snap(pre)
 					Sfx.play("ui_click")
 					_changed()
 				return
 		select(-1)
+		return
 	var snapshot := edit.d.duplicate(true)
 	if edit.apply(tool, c):
 		_before = snapshot
 		_before_cell = c
+		_push_undo_snap(snapshot)
 		Sfx.play("crack" if tool == "erase" else "push")
 		_changed()
 
@@ -600,14 +813,18 @@ func right_cell(c: Vector2i) -> void:
 	if selected >= 0:
 		match edit.select_kind(selected):
 			"route", "beetle":
+				var pre := edit.d.duplicate(true)
 				if edit.route_back(selected):
+					_push_undo_snap(pre)
 					Sfx.play("crack")
 					_changed()
 				return
 			"link":
 				return
 		select(-1)
+	var pre := edit.d.duplicate(true)
 	if edit.erase(c):
+		_push_undo_snap(pre)
 		Sfx.play("crack")
 		_changed()
 
@@ -620,8 +837,18 @@ func select(i: int) -> void:
 		Sfx.play("ui_open")
 	_refresh()
 
+func _request_close() -> void:
+	if _dirty:
+		_confirm_exit.visible = true
+		Sfx.play("ui_open")
+		return
+	closed.emit()
+
 ## Esc：窓や選んだ物を閉じたら true（閉じる物がなければ false で、main が一覧へ戻る）。
 func escape() -> bool:
+	if _confirm_exit.visible:
+		_confirm_exit.visible = false
+		return true
 	if _warning.visible:
 		_warning.visible = false
 		return true
@@ -630,6 +857,10 @@ func escape() -> bool:
 		return true
 	if selected >= 0:
 		select(-1)
+		return true
+	if _dirty:
+		_confirm_exit.visible = true
+		Sfx.play("ui_open")
 		return true
 	return false
 
@@ -662,19 +893,38 @@ func _process(_delta: float) -> void:
 	if c != hover:
 		hover = c
 		if selected < 0:
-			_help.text = _hover_text() + "\nダブルクリック 敵の動き・つなぎ先を決める　右ドラッグ 回す"
+			_help.text = _hover_text() + "\nダブルクリック 設定　X 戻す　右ドラッグ・1/2 回す"
 
 ## 道具や帯や窓の上をクリックしたか（箱庭へのクリックにしない）。
 func over_ui(p: Vector2) -> bool:
-	if _settings.visible or _warning.visible:
+	if _settings.visible or _warning.visible or _confirm_exit.visible:
 		return true
 	if _inspector.visible and _inspector.get_global_rect().has_point(p):
 		return true
 	return p.y < 16 or p.y >= 155 or p.x < LEFT_W
 
-## 名前を打っている間は、キーを箱庭の操作にしない。
+## 名前・メモを打っている間は、キーを箱庭の操作にしない。
 func typing() -> bool:
-	return _name_edit.has_focus()
+	return _name_edit.has_focus() or _points_edit.has_focus()
+
+func _check_solver() -> void:
+	if edit.problem() != "":
+		Sfx.play("miss")
+		return
+	var r := PuzzleSolver.solve(edit.stage(), 80000)
+	if r["turns"] >= 0:
+		_solver_note = "最短 %d手（目標 %d）" % [int(r["turns"]), int(edit.d["par"])]
+		_solver_warn = false
+		Sfx.play("skill")
+	elif r["states"] >= 80000:
+		_solver_note = "計算しきれず（手数が多い）"
+		_solver_warn = true
+		Sfx.play("miss")
+	else:
+		_solver_note = "この形ではクリアできない"
+		_solver_warn = true
+		Sfx.play("miss")
+	_refresh()
 
 func _try() -> void:
 	if edit.problem() != "":
@@ -690,12 +940,17 @@ func _try() -> void:
 	test_requested.emit()
 
 ## ためしてクリアした（main から）。
-func on_cleared(turns: int) -> void:
-	edit.set_result(turns)
+func on_cleared(turns: int, sol := []) -> void:
+	var prev_best := int(edit.d.get("best", 0))
+	var prev_par := int(edit.d.get("par", 20))
+	edit.set_result(turns, sol)
+	if not sol.is_empty() or int(edit.d.get("best", 0)) != prev_best or int(edit.d.get("par", 20)) != prev_par:
+		_dirty = true
 	tested = true
 	_refresh()
 
 func _save() -> void:
+	_dirty = false
 	custom_id = CustomStages.save(edit.d, custom_id)
 	saved.emit()
 

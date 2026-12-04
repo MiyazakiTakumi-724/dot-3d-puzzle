@@ -17,6 +17,7 @@ uniform float height_range = 16.0;
 uniform vec4 shade_color : source_color = vec4(0.10, 0.07, 0.28, 0.42);
 uniform int res = 8;
 uniform float cam_angle = 0.0;
+uniform float detail_level = 1.0;
 
 const int S_GRASS = 1;
 const int S_ALPINE = 2;
@@ -27,6 +28,7 @@ const int S_MOSS = 6;
 const int S_WATER = 7;
 const int S_LAVA = 8;
 const int F_PATH = 1;
+const int F_PUDDLE = 2;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -207,7 +209,34 @@ vec4 water_detail(vec2 wp, vec2 local, vec2 cell) {
 	if (hash(floor(wp / 2.0) + floor(t * 3.0) * vec2(0.37, 0.71)) > 0.988) {
 		d = over(d, vec4(1.0, 1.0, 1.0, 0.85));
 	}
-	// 岸の白い泡
+	// 水面の波紋リング（点在する水しぶき・さざ波）
+	if (detail_level > 0.5) {
+		float phase = hash(cell + vec2(4.0, 9.0));
+		if (phase > 0.45) {
+			float cyc = fract(t * 0.38 + phase * 5.0);
+			vec2 rc = vec2(8.0 + hash(cell + vec2(1.0, 2.0)) * 16.0, 8.0 + hash(cell + vec2(5.0, 3.0)) * 16.0);
+			float rd = distance(local, rc);
+			float ring = 2.0 + cyc * 9.0;
+			if (abs(rd - ring) < 0.75) {
+				d = over(d, vec4(0.92, 1.0, 1.0, (1.0 - cyc) * 0.42));
+			}
+		}
+		// 水連の葉（リリーパッド）と小さな花（岸から離れた水マスに点在）
+		if (hash(cell + vec2(17.0, 29.0)) > 0.74) {
+			vec2 lc = vec2(9.0 + hash(cell + vec2(2.0, 8.0)) * 14.0, 9.0 + hash(cell + vec2(7.0, 1.0)) * 14.0);
+			vec2 dv = local - lc;
+			float ld = length(dv);
+			float r_pad = 3.2;
+			if (ld <= r_pad && !(dv.x > 0.5 && abs(dv.y) < 0.9)) {
+				vec3 pc = ld > r_pad - 0.9 ? vec3(0.22, 0.48, 0.24) : vec3(0.36, 0.68, 0.32);
+				d = over(d, vec4(pc, 0.92));
+				if (hash(cell + vec2(12.0, 4.0)) > 0.55 && ld < 1.1) {
+					d = over(d, vec4(0.98, 0.88, 0.92, 0.95));
+				}
+			}
+		}
+	}
+	// 岸の白い泡と、岸辺の映り込み（緑・暗い影）
 	vec2 dirs[4] = vec2[](vec2(0.0, -1.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 0.0));
 	for (int i = 0; i < 4; i++) {
 		vec2 n = cell + dirs[i];
@@ -216,14 +245,38 @@ vec4 water_detail(vec2 wp, vec2 local, vec2 cell) {
 		}
 		float dist = i == 0 ? local.y : (i == 1 ? 31.0 - local.x : (i == 2 ? 31.0 - local.y : local.x));
 		float a = (i == 0 || i == 2) ? wp.x : wp.y;
+		if (detail_level > 0.5 && dist < 8.5) {
+			float sh = sin(a * 0.55 + t * 2.2) * 0.5 + 0.5;
+			if (dist >= 1.5 && hash(vec2(floor(a / 2.0), floor(dist / 2.0))) + sh * 0.3 > 0.65) {
+				d = over(d, vec4(0.14, 0.36, 0.32, (1.0 - dist / 8.5) * 0.32));
+			}
+		}
 		float foam = 1.5 + 1.5 * sin(a * 0.4 + t * 2.0 + float(i));
 		if (dist < foam) {
-			d = over(d, vec4(0.92, 1.0, 1.0, 0.6));
+			d = over(d, vec4(0.92, 1.0, 1.0, 0.65));
 		} else if (dist < foam + 2.0 && hash(vec2(a, floor(t * 2.0))) > 0.6) {
-			d = over(d, vec4(0.92, 1.0, 1.0, 0.3));
+			d = over(d, vec4(0.92, 1.0, 1.0, 0.32));
 		}
 	}
 	return d;
+}
+
+// 霧や塔の床にある浅い水たまり（F_PUDDLE）
+vec4 puddle_detail(vec2 wp, vec2 local, vec2 cell) {
+	vec2 p = local / 32.0 - vec2(0.5);
+	float shape = vnoise(wp / 11.0 + cell * 0.3) * 0.55 - length(p);
+	if (shape < 0.02) {
+		return vec4(0.0);
+	}
+	if (shape < 0.06) {
+		return vec4(0.06, 0.08, 0.14, 0.55);
+	}
+	vec3 col = vec3(0.26, 0.40, 0.54);
+	float rip = sin(length(p) * 32.0 - TIME * 2.6);
+	if (rip > 0.72 || hash(floor(wp / 2.0) + floor(TIME * 2.0)) > 0.985) {
+		col = vec3(0.62, 0.80, 0.94);
+	}
+	return vec4(col, 0.56);
 }
 
 vec4 lava_detail(vec2 wp) {
@@ -290,6 +343,12 @@ vec4 surface_detail(int surf, int flags, vec2 cell, vec2 local, vec2 wp) {
 			d = p;
 		}
 	}
+	if (detail_level > 0.5 && (flags & F_PUDDLE) != 0 && surf != S_WATER && surf != S_LAVA) {
+		vec4 pud = puddle_detail(wp, local, cell);
+		if (pud.a > 0.0) {
+			d = over(d, pud);
+		}
+	}
 	return d;
 }
 
@@ -341,10 +400,14 @@ void fragment() {
 		int surf = surf_of(info);
 		vec4 d = surface_detail(surf, flags_of(info), cell, local, wp);
 		float bay = bayer4(wp);
-		if (surf != S_WATER && surf != S_LAVA) {
+		if (surf != S_LAVA) {
 			float ao = occlusion(cell, local, info.a * height_range);
 			if (ao > bay) {
-				d = over(d, vec4(0.06, 0.04, 0.16, 0.2));
+				if (surf == S_WATER) {
+					d = over(d, vec4(0.03, 0.14, 0.28, 0.36));
+				} else {
+					d = over(d, vec4(0.06, 0.04, 0.16, 0.2));
+				}
 			}
 		}
 		float shade = 0.0;

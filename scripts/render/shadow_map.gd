@@ -41,17 +41,20 @@ static func occluder_height(map: HeightMap, deco: Dictionary, q: Vector2) -> flo
 
 ## 地面の模様の種類（shadow.gdshader の S_*）。Terrain.surface_at の名前から決める。
 const SURFACE_IDS := {"grass": 1, "alpine": 2, "snow": 3, "ash": 4, "stone": 5, "moss": 6, "water": 7, "lava": 8}
-## マスの印（shadow.gdshader の F_*）。1 = 土の道
+## マスの印（shadow.gdshader の F_*）。1 = 土の道、2 = 水たまり
 const FLAG_PATH := 1
+const FLAG_PUDDLE := 2
 
 ## エリアの、物のてっぺんの高さの絵（RGBA8、RES×RES で1マス）。
 ## r：物のてっぺんの高さ ÷ HEIGHT_RANGE（影に使う。地面はマスごとに四角く、木や岩などは丸く塗る）
-## g：地面の模様の種類（SURFACE_IDS）、b：マスの印（道）、a：地面の高さ ÷ HEIGHT_RANGE（水は水面の高さ。暗がりに使う）
+## g：地面の模様の種類（SURFACE_IDS）、b：マスの印（道・水たまり）、a：地面の高さ ÷ HEIGHT_RANGE（水は水面の高さ。暗がりに使う）
 ## g・b・a はマスの中で同じ。
 static func height_image(map: HeightMap, deco: Dictionary) -> Image:
 	var img := Image.create(map.size.x * RES, map.size.y * RES, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var paths: Dictionary = deco.get("paths", {})
+	var puddles: Dictionary = deco.get("puddles", {})
+	var extra_occ: Dictionary = deco.get("occluders", {})
 	for y in map.size.y:
 		for x in map.size.x:
 			var c := Vector2i(x, y)
@@ -59,15 +62,16 @@ static func height_image(map: HeightMap, deco: Dictionary) -> Image:
 				continue
 			var h := float(map.get_height(c))
 			var surf: int = SURFACE_IDS.get(Terrain.surface_at(map, deco, c), 0)
-			var flags := FLAG_PATH if paths.has(c) else 0
+			var flags := (FLAG_PATH if paths.has(c) else 0) | (FLAG_PUDDLE if puddles.has(c) else 0)
 			var ground := h - (0.25 if map.is_water(c) or deco.get(c, "") == "lava" else 0.0)
-			var base := Color(h / HEIGHT_RANGE, surf / 255.0, flags / 255.0, maxf(0.0, ground) / HEIGHT_RANGE)
+			var occ_h := h + float(extra_occ.get(c, 0.0))
+			var base := Color(minf(1.0, occ_h / HEIGHT_RANGE), surf / 255.0, flags / 255.0, maxf(0.0, ground) / HEIGHT_RANGE)
 			img.fill_rect(Rect2i(x * RES, y * RES, RES, RES), base)
 			var kind: String = deco.get(c, "")
 			if not OCCLUDERS.has(kind):
 				continue
 			var o: Array = OCCLUDERS[kind]
-			var top := Color(minf(1.0, (h + o[0]) / HEIGHT_RANGE), base.g, base.b, base.a)
+			var top := Color(minf(1.0, maxf(occ_h, h + o[0]) / HEIGHT_RANGE), base.g, base.b, base.a)
 			if kind in SQUARE:
 				img.fill_rect(Rect2i(x * RES, y * RES, RES, RES), top)
 				continue
@@ -77,11 +81,14 @@ static func height_image(map: HeightMap, deco: Dictionary) -> Image:
 						img.set_pixel(x * RES + i, y * RES + j, top)
 	return img
 
+static func build_texture(map: HeightMap, deco: Dictionary = {}) -> ImageTexture:
+	return ImageTexture.create_from_image(height_image(map, deco))
+
 ## エリアの地面の柱で使う材質（影のシェーダーと、そのエリアの高さの絵）。
 static func material(map: HeightMap, deco: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
-	m.set_shader_parameter("height_tex", ImageTexture.create_from_image(height_image(map, deco)))
+	m.set_shader_parameter("height_tex", build_texture(map, deco))
 	m.set_shader_parameter("area_cells", Vector2(map.size))
 	m.set_shader_parameter("sun", SUN)
 	m.set_shader_parameter("cells_per_level", CELLS_PER_LEVEL)
