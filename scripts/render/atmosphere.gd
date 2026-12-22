@@ -10,16 +10,16 @@ extends CanvasLayer
 const SHADER := preload("res://scripts/render/atmosphere.gdshader")
 const GLOW_SHADER := preload("res://scripts/render/glow.gdshader")
 const MAX_LIGHTS := 16
-## 地方ごとの空気：雲の影の濃さ・明るさ（1 で暗くしない）・色・舞うもの
+## 地方ごとの空気（霧・溶岩・塔の明るさは、段差と敵が見えるよう 2026-12-22 に上げた）：雲の影の濃さ・明るさ（1 で暗くしない）・色・舞うもの
 const THEMES := {
 	"grass": {"clouds": 0.28, "ambient": 1.0, "tint": Color(1, 1, 1), "particles": "pollen", "glow_color": Color(1.0, 0.85, 0.5)},
 	"hill": {"clouds": 0.22, "ambient": 1.0, "tint": Color(1.0, 0.99, 0.95), "particles": "pollen", "glow_color": Color(1.0, 0.85, 0.55)},
 	"town": {"clouds": 0.2, "ambient": 1.0, "tint": Color(1, 1, 1), "particles": "pollen"},
 	"mountain": {"clouds": 0.26, "ambient": 1.0, "tint": Color(0.96, 0.98, 1.0), "particles": "snow"},
 	"castle": {"clouds": 0.14, "ambient": 0.8, "tint": Color(0.86, 0.9, 1.0), "particles": "dust"},
-	"lava": {"clouds": 0.0, "ambient": 0.62, "tint": Color(0.96, 0.74, 0.72), "particles": "embers", "glow_color": Color(1.0, 0.54, 0.22)},
-	"tower": {"clouds": 0.0, "ambient": 0.62, "tint": Color(0.80, 0.80, 0.98), "particles": "sparkles", "glow_color": Color(1.0, 0.76, 0.36)},
-	"mist": {"clouds": 0.1, "ambient": 0.72, "tint": Color(0.78, 0.88, 0.98), "particles": "mist", "fog": 0.2, "fog_color": Color(0.68, 0.78, 0.88), "glow_color": Color(0.5, 0.86, 1.0)},
+	"lava": {"clouds": 0.0, "ambient": 0.82, "tint": Color(0.96, 0.74, 0.72), "particles": "embers", "glow_color": Color(1.0, 0.54, 0.22)},
+	"tower": {"clouds": 0.0, "ambient": 0.82, "tint": Color(0.86, 0.86, 0.98), "particles": "sparkles", "glow_color": Color(1.0, 0.76, 0.36)},
+	"mist": {"clouds": 0.1, "ambient": 0.95, "tint": Color(0.88, 0.95, 1.0), "particles": "mist", "fog": 0.2, "fog_color": Color(0.68, 0.78, 0.88), "glow_color": Color(0.5, 0.86, 1.0)},
 }
 ## 舞うものの数
 const PARTICLES := 46

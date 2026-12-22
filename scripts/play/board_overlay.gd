@@ -205,9 +205,6 @@ func _draw_aim(st: PuzzleState) -> void:
 				var why := st.block_reason(act[1])
 				aim_tip = why if why != "" else "通れない"
 				if st.in_bounds(c) and st.height(c) >= 0:
-					var bdz := st.floor_height(c, 0) - st.hero_z()
-					if bdz != 0 and not aim_tip.contains("段"):
-						aim_tip += "（%+d段）" % bdz
 					var bc := Color(1.0, 0.35, 0.3, 0.75)
 					var bpoly := _cell_poly(c, float(st.height(c)) + 0.02, 0.8)
 					bpoly.append(bpoly[0])

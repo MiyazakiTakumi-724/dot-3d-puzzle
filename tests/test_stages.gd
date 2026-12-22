@@ -79,3 +79,21 @@ func test_hidden_stages_clear_with_their_solution():
 		assert_eq(p.turn, s.best, "%s の手順の長さが best" % id)
 		assert_eq(s.par, PuzzleSolver.par_for(s.best), "%s の目標ターン数" % id)
 		assert_ne(s.points, "", "%s にポイントがある" % id)
+
+## 図鑑にあるものは、どれも本編で出会える（2026-12-22：動く床がどの面にもなく、図鑑が埋まらず、カスタムでも置けなかった）。
+func test_everything_in_the_codex_appears_in_the_main_stages():
+	var seen := {}
+	for n in _names():
+		for k in _load(n).kinds():
+			seen[k] = true
+	for id in Codex.ENTRIES:
+		if not Codex.ALWAYS.has(id):
+			assert_true(seen.has(id), "%s（%s）が本編のどこかに出る" % [id, Codex.entry_name(id)])
+
+## 島の外に物を置かない。
+func test_objects_and_start_stand_on_land():
+	for id in Regions.all_ids():
+		var s := StageData.load_file("res://stages/%s.json" % id)
+		assert_gte(s.base_height(s.start), 0, "%s の主人公は陸の上" % id)
+		for c in s.objects:
+			assert_gte(s.base_height(c), 0, "%s の %s は陸の上" % [id, c])

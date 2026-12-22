@@ -201,6 +201,10 @@ def shape_cost(d, r, spec):
     for a, c in zip(m, m[1:]):
         run = run + 1 if a == c else 1
         if run > 4: s -= .7
+    if spec.get('must_fill'):   # 箱で埋めた水の上を歩くこと（主人公が水のマスを通る）
+        wet = {(x, y) for y in range(n) for x in range(n) if d['objects'][y][x] == '~'}
+        s += 8 if any((x, y) in wet and k == 0 for x, y, k in r['trail']) else -8
+        s -= .5 * max(0, 3 - len(wet))
     act = sum(1 for a in m if ':' in a or a == 'descend'); s += min(act, spec.get('acts', 4)) * 1.2; s -= 3 * max(0, act - spec.get('max_acts', 99))
     flat = 0
     ice = {tuple(c) for e in d['entities'] if e['type'] == 'ice' for c in e['cells']}

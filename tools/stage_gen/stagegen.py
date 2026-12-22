@@ -18,6 +18,7 @@ def check(sid, d):
     assert len(o) == n, f'{sid}: objects の行数'
     for r in h + o:
         assert len(r) == n, f'{sid}: 正方形でない行 {r!r}'
+    assert all(c in '.0123456789' for r in h for c in r), f'{sid}: 高さに数字でないもの（水のマスも高さを書く。書かないと島の外と同じになり、箱が沈まずに消える）'
     starts = sum(r.count('@') for r in o)
     assert starts == 1, f'{sid}: @ が {starts}'
     for y in range(n):

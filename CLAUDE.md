@@ -8,7 +8,7 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 
 - `docs/design.md`：ルール・ギミック・ステージのデータの形・操作。ここを正とする。【提案】はユーザーの承認がまだない。
 
-## 現状（2026-11-27 試作1 ＋ 遊んでみての直し4回 ＋ 2026-11-29 桜井さんの原則でのレビューの直し ＋ 2026-12-05 全マップの作り直し）
+## 現状（2026-11-27 試作1 ＋ 遊んでみての直し4回 ＋ 2026-11-29 桜井さんの原則でのレビューの直し ＋ 2026-12-05 全マップの作り直し ＋ 2026-12-22 ステージの見直し）
 
 - 地方（`Regions`）：5地方×10面。地方1「はじまりの草原」（`stages/01`〜`10`）・地方2「見張りの丘」（`11`〜`20`）・地方3「霧の森」（`21`〜`30`）・
   地方4「溶岩の谷」（`31`〜`40`）・地方5「闇の塔」（`41`〜`50`）。10面ごとにぬし（10 大イノシシ・20 塔の射手長・30 霧の大狼・40 溶岩の大ガメ・50 闇の王の影）。
@@ -50,6 +50,8 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
   HUD のボタン・地方のはじめの言葉・2つ先まで開く・start_ladders/start_ropes・作る画面のやり直し・詰みのヒント）を取り込んだ（37ff350）。
   甲虫を溶岩ガメに入れかえ（ユーザーが選んだ）、ユーザーのマップ設計の考え方（`docs/stage-design-principles.md`）に沿って本編50面と裏10面を作り直した。
   作り方は `tools/stage_gen/`（下の「ステージを作る」）。
+- 2026-12-22 の見直し（design.md 12章）：置いた物が効いていない面・四角く平らな面を作り直した。動く床を23面で初めて出した。川の箱が沈まない不具合（水のマスに高さがなかった）を直した。
+  面を足す・変えるときは `tools/stage_gen/fast.py --review NN` で、置いた物が全部効いているかを確かめる。
 - テストはGUTで約170件、すべて通る（30秒ほど）。
 
 ## コマンド
@@ -79,6 +81,10 @@ godot --headless -s tools/bgm_render.gd -- <WAV の置き場>   # BGM を WAV �
   `tools/stage_gen/run.sh r3 24` で JSON を書いて解く（`bg.sh` は結果を /tmp/claude-0/bg_<id>.txt に書く。長い面向け）。
   `tune.py`（敵の置き場所を試す）・`shardpick.py`（かけらの寄り道が +2〜+4 になる場所を探す）・`route.py`（解の通り道）・`batch_solve.gd`（候補をまとめて解く）。
   JSON を手で直したときは、そのファイルも直しておく（次に run.sh を走らせると上書きされる）。
+  2026-12-22 に足したもの（`tools/stage_gen/` の中で走らせる）：`fastsolve.cpp`（ルールを C++ に写した速い解く道具。ルールを変えたらこちらも直し、`fast.py --verify` で全部の面が GDScript と合うか確かめる）・
+  `fast.py --review 23`（置いた物を1つずつ外した手数。変わらない物は効いていない）・`evolve.py 23 --seed 1 --sec 120 --top 2`（`evolve_specs.py` の条件で地図を育てる。/tmp/evo に出る）・
+  `adopt.py 23 <json>`（地方のファイルに入れる。そのあと `sh run.sh r3 23` で JSON にし、手順を見てポイントとヒントを書く）。
+  水のマスにも高さの数字を書く（`.` や `~` にすると、箱が沈まずに消える）。
   つまずいた所：予備の鉄球は `item(x, y, 'spare')`（'ball' は道具にない。地面に置く鉄球は `one('ball', x, y)`）。主人公は坂を歩けない（降りる段を別に作る）。
   解けない・状態が多すぎるときは、まず `godot --headless -s` で手順をなぞって（PuzzleSolver.decode と act）思った通りに動くか確かめる。
 
@@ -117,6 +123,7 @@ scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲ�
                  stack_sprite.gd はそれを draw_texture_rect_region で描く（copy_layers・layer_count）。
                  警告をなくすため、terrain.gd（使っていない変数・引数）と atmosphere.gd（len という名前）を少し直した（動きは同じ）。
                  2026-11-29：stack_sprite.gd に white_flash（flash.gdshader）と hit_shake を足した。sfx.gd の play に pitch（音の高さ）を足した。
+                 2026-12-22：atmosphere.gd の霧・溶岩・塔の明かりを上げた（暗くて段差が見えにくかった）。
                  hit_spark.gd・defeat_fx.gd・flash.gdshader はアクションゲームから写した（defeat_fx は _layers の代わりに copy_layers を使う）。
 tests/           GUTのテスト
 addons/gut/      GUT 9.5.0（アクションゲームと同じく gut_loader.gd の1行を直して 4.7 で動かしている）
