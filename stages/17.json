@@ -6,13 +6,13 @@
   "par": 29,
   "best": 23,
   "solution": ["S", "S", "drop:S", "S", "drop:S", "N", "N", "E", "S", "W", "S", "S", "E", "E", "E", "E", "E", "N", "N", "N", "N", "rope:E", "E"],
-  "shard_solution": ["S", "S", "drop:S", "S", "drop:S", "N", "N", "E", "S", "W", "S", "S", "E", "E", "E", "E", "S", "N", "E", "N", "N", "N", "N", "rope:E", "E"],
+  "shard_solution": ["S", "S", "drop:S", "S", "drop:S", "N", "N", "E", "S", "W", "S", "S", "E", "E", "E", "E", "E", "N", "N", "rope:E", "E", "E", "W", "W", "N", "N", "E"],
   "start_dir": "S",
-  "theme": "grass",
+  "theme": "mountain",
   "heights": [
-    "22.222.22.",
-    "22.222.22.",
-    "22.222.22.",
+    "22.222.222",
+    "22.222.222",
+    "22.222.222",
     "1....1....",
     "000000....",
     "....0.....",
@@ -23,7 +23,7 @@
   ],
   "objects": [
     "@.......G.",
-    "..........",
+    "........TT",
     "..........",
     "..........",
     "..........",
@@ -36,6 +36,6 @@
   "entities": [
     {"type": "item", "cell": [1, 1], "kind": "rope"},
     {"type": "slime", "path": [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]], "mode": "pingpong", "start": 4},
-    {"type": "item", "cell": [4, 5], "kind": "shard"}
+    {"type": "item", "cell": [9, 2], "kind": "shard"}
   ]
 }

@@ -211,3 +211,40 @@ func test_preview_action_predicts_without_mutating_state():
 	assert_eq(pv["hero"], Vector2i(3, 0))
 	assert_eq(p.hero, Vector2i(0, 0), "元の局面は変わらない")
 	assert_eq(p.turn, 0)
+
+func test_cannot_double_drop_ball_or_descend_upward_or_onto_slope():
+	var p := _state(["000", "000"], ["@..", "..G"], [
+		{"type": "item", "cell": [1, 0], "kind": "spare"},
+		{"type": "platform", "cells": [[2, 0]], "h": 1},
+		{"type": "slope", "cells": [[2, 0]], "dir": "S"},
+	])
+	p.move(E)
+	p.move(E)  # 浮き足場 [2,0] (h=1)
+	assert_true(p.can_drop(-1))
+	assert_false(p.can_descend(), "真下の地面が坂なら降りられない")
+	var ph := _state(["030"], ["@.G"], [{"type": "platform", "cells": [[1, 0]], "h": 1}])
+	ph.move(E)
+	assert_false(ph.can_descend(), "真下の地面が浮き足場より高いときは降りられない")
+	var pb := _state(["100"], ["@.G"], [{"type": "item", "cell": [1, 0], "kind": "spare"}])
+	pb.move(E)
+	assert_true(pb.drop(E))
+	assert_false(pb.can_drop(E), "すでに鉄球があるマスには2個目を落とせない")
+
+func test_rope_ladder_crate_reject_slopes_and_magnet_blocks_shot():
+	var pr := _state(["1111"], ["@..G"], [
+		{"type": "slope", "cells": [[2, 0]], "dir": "S"},
+		{"type": "crate", "cells": [[1, 0]]},
+	], {"start_ropes": 1})
+	assert_false(pr.can_rope(E), "縄は坂の上に着地できない")
+	assert_true(pr.move(E))
+	assert_eq(pr.hero, Vector2i(1, 0), "押せない箱の上には登るだけ")
+	assert_true(pr.crates.has(Vector2i(1, 0)), "箱を坂へは押せない")
+	assert_false(pr.crates.has(Vector2i(2, 0)), "坂の上に箱は入らない")
+	var pl := _state(["03"], ["@G"], [{"type": "slope", "cells": [[1, 0]], "dir": "S"}], {"start_ladders": 1})
+	assert_false(pl.can_ladder(E), "はしごは坂のマスには掛けられない")
+	var ps := _state(["0000"], ["@..."], [
+		{"type": "archer", "cell": [0, 0], "dir": "E", "period": 1},
+		{"type": "magnet", "cell": [2, 0], "channel": ""},
+	])
+	assert_eq(ps.shot_path(0)["stop"], Vector2i(2, 0), "射手の弾は磁石で止まる")
+	assert_eq(ps.shot_path(0)["hit"], "wall")

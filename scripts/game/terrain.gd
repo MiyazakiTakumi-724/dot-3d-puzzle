@@ -204,7 +204,7 @@ static func build(map: HeightMap, camera: StackCamera, parent: Node2D, deco: Dic
 				# 段のふちの明るい線は、モデルを増やさずにスプライトが上の面に描く
 				s.rim_sides = lower_sides(map, cell)
 				s.rim_layer = (h - bottom) * StackSprite.LEVEL_PX
-				s.rim_color = top_color(h).lightened(0.38)
+				s.rim_color = top_color(h, surface_at(map, deco, cell)).lightened(0.38)
 				add_tufts(s, map, deco, cell)
 			if keys.size() > 1:
 				_place(parent, camera, cell, h, DECO_BIAS, _cached(keys[1]))
@@ -328,7 +328,7 @@ static func _cell_keys(map: HeightMap, cell: Vector2i, deco: Dictionary) -> Arra
 ## 地面の上の面の種類。地方（theme）と高さと、石畳の印（paving）で決まる。
 ## grass 草、alpine 山の草（黄色がかる）、snow 雪、ash 溶岩の地方の黒い土、stone 石畳、moss 霧の谷の暗い苔。
 static func surface(theme: String, h: int, kind: String = "") -> String:
-	if kind == "paving" or theme == "tower":
+	if kind == "paving" or kind == "cooled" or theme == "tower":
 		return "stone"
 	match theme:
 		"hill":

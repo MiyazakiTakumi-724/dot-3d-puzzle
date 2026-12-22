@@ -130,3 +130,83 @@ func test_move_log_lights_and_occluder_texture():
 	assert_eq(board.move_log.size(), 1)
 	board.undo()
 	assert_eq(board.move_log.size(), 0)
+
+func _find_sprite(parent: Node, cell: Vector2i, bias: int) -> StackSprite:
+	var pos := PuzzleBoard.world(cell)
+	for ch in parent.get_children():
+		if ch is StackSprite and ch.world_pos.distance_to(pos) < 0.5 and ch.draw_bias == bias:
+			return ch
+	return null
+
+func _refresh_all_sprites() -> void:
+	camera.focus = board.land_center()
+	for root in [board._terrain_root, board._props_root, board._crates_root, board._actors_root]:
+		for ch in root.get_children():
+			if ch is StackSprite:
+				ch.refresh()
+
+func _replay_moves(moves: Array) -> void:
+	for m in moves:
+		var mv := PuzzleSolver.decode(m)
+		board.state.act(mv[0], mv[1], -1)
+	board._rebuild_all()
+
+func test_depth_sorting_behind_platform_cliff_and_obstacles():
+	# 画像1: 浮き足場の奥や下にいるスライムが足場の手前に出ない
+	board.setup(camera, StageData.load_file("res://stages/05.json"))
+	_replay_moves(["E", "E", "S"])  # Turn 3: スライムが (4, 3) 浮き足場の下
+	camera.angle = -0.4
+	_refresh_all_sprites()
+	var slime: StackSprite = board._enemy_sprites[0]
+	var plat_mid := _find_sprite(board._props_root, Vector2i(4, 3), PuzzleBoard.PLATFORM_BIAS)
+	var plat_right := _find_sprite(board._props_root, Vector2i(5, 3), PuzzleBoard.PLATFORM_BIAS)
+	assert_not_null(plat_mid)
+	assert_not_null(plat_right)
+	assert_eq(slime.draw_bias, 1, "足場の下のスライムは bias=1")
+	assert_lt(slime.z_index, plat_mid.z_index, "足場の下にいるスライムは足場より後ろ")
+	board.state.act("move", 1, -1)  # Turn 4: スライムが (4, 2) 浮き足場の奥へ移動
+	board._rebuild_all()
+	_refresh_all_sprites()
+	slime = board._enemy_sprites[0]
+	plat_mid = _find_sprite(board._props_root, Vector2i(4, 3), PuzzleBoard.PLATFORM_BIAS)
+	plat_right = _find_sprite(board._props_root, Vector2i(5, 3), PuzzleBoard.PLATFORM_BIAS)
+	assert_lt(slime.z_index, plat_mid.z_index, "足場の奥にいるスライムは中段足場より後ろ")
+	assert_lt(slime.z_index, plat_right.z_index, "足場の奥にいるスライムは右端足場より後ろ")
+
+	# 画像2: 高い崖 [4, 5] の奥にいる主人公が崖の手前に描かれない
+	board.setup(camera, StageData.load_file("res://stages/08.json"))
+	_replay_moves(["W", "N", "N", "N", "W", "W"])
+	camera.angle = -0.65
+	_refresh_all_sprites()
+	var cliff := _find_sprite(board._terrain_root, Vector2i(4, 5), -2)
+	assert_not_null(cliff)
+	assert_lt(board._hero.z_index, cliff.z_index, "崖の奥にいる主人公は崖より後ろ")
+
+	# 画像3: 岩 [0, 5] や木 [1, 6] の奥にいる大イノシシが障害物の手前に出ない
+	board.setup(camera, StageData.load_file("res://stages/10.json"))
+	_replay_moves(["E", "W", "E", "W", "E"])
+	var boar: StackSprite = board._enemy_sprites[0]
+	camera.angle = 0.25
+	_refresh_all_sprites()
+	var rock := _find_sprite(board._terrain_root, Vector2i(0, 5), Terrain.DECO_BIAS)
+	assert_not_null(rock)
+	assert_lt(boar.z_index, rock.z_index, "岩が手前に見える角度では岩がイノシシより手前")
+	camera.angle = -0.25
+	_refresh_all_sprites()
+	var tree := _find_sprite(board._terrain_root, Vector2i(1, 6), Terrain.DECO_BIAS)
+	assert_not_null(tree)
+	assert_lt(boar.z_index, tree.z_index, "木が手前に見える角度では木がイノシシより手前")
+
+func test_title_screen_has_quit_button():
+	var menus := PuzzleMenus.new()
+	menus.progress = Progress.new()
+	menus.stage_ids = Regions.all_ids()
+	add_child_autofree(menus)
+	menus.open("title")
+	var btns: Array = []
+	menus._collect_buttons(menus._pages["title"], btns)
+	var found := false
+	for b: Button in btns:
+		if b.text == "ゲームを閉じる" and b.visible:
+			found = true
+	assert_true(found, "タイトル画面に『ゲームを閉じる』ボタンがある")

@@ -94,7 +94,7 @@ struct P {
 		int to = at + DIR[d];
 		if (!F(to, inb) || s.crumbled.get(to) || F(to, h) < 0) return 3;
 		if (water(to) && height(to) <= base) return 2;
-		if (blockedObj(to) || height(to) > base || ballAt(to, 0)) return 0;
+		if (blockedObj(to) || F(to, slope) >= 0 || height(to) > base || ballAt(to, 0)) return 0;
 		int p = F(to, plat);
 		if (p >= 0 && p > height(to) && p <= base + 1) return 0;
 		int e = enemyAt(to, 0);
@@ -129,7 +129,7 @@ struct P {
 		if (F(h, ice)) slide(d);
 		else if (F(h, tele) >= 0) {
 			int o = F(h, tele);
-			if (groundOk(o) && enemyAt(o, 0) < 0 && !ballAt(o, 0) && !crates(o)) { s.hero = o; arrive(d, false); }
+			if (groundOk(o) && F(o, slope) < 0 && enemyAt(o, 0) < 0 && !ballAt(o, 0) && !crates(o)) { s.hero = o; arrive(d, false); }
 		} else if (F(h, spring)) {
 			int land = h + DIR[d] * 2;
 			int l = F(land, inb) ? floorTo(land, hz(), 3, 3, true) : -1;
@@ -154,10 +154,10 @@ struct P {
 	bool drop(int d) {
 		if (s.balls <= 0) return false;
 		int z = hz(), to, l, kill;
-		if (d < 0) { if (s.hl != 1 || !groundOk(s.hero)) return false; to = s.hero; l = 0; kill = enemyAt(to, 0); }
+		if (d < 0) { if (s.hl != 1 || !groundOk(s.hero) || ballAt(s.hero, 0) || height(s.hero) > z) return false; to = s.hero; l = 0; kill = enemyAt(to, 0); if (kill >= 0 && height(to) >= z) return false; }
 		else {
 			to = s.hero + DIR[d]; l = floorTo(to, z, 0, 99);
-			if (l < 0) return false;
+			if (l < 0 || ballAt(to, l)) return false;
 			kill = enemyAt(to, l);
 			if (kill >= 0 && fh(to, l) >= z) return false;
 		}
@@ -165,14 +165,14 @@ struct P {
 		if (kill >= 0) hit(kill, to, l); else roll(to, l);
 		endTurn(); return true;
 	}
-	void cool(int c) { if (s.cooled.get(c) || F(c, liftc) >= 0 || F(c, slope) >= 0 || height(c) < 0) return; s.cooled.set(c); }
+	void cool(int c) { if (s.cooled.get(c) || F(c, liftc) >= 0 || F(c, slope) >= 0 || crates(c) || height(c) < 0) return; s.cooled.set(c); }
 	void hit(int i, int c, int l) {
 		En &e = s.e[i];
 		if (e.boss && e.hp > 1) {
 			e.hp--; e.stun = 0;
 			if (!G.dens[i].empty()) { e.cell = G.dens[i][e.sel]; e.sel = (e.sel + 1) % G.dens[i].size(); e.layer = 0; }
 			if (e.kind == WOLF) e.stun = 1; else if (e.kind == SHADOW) e.mirror = !e.mirror;
-			if (G.path[i].size() > 1) { int f = e.cell; e.sel = (e.sel + 1) % G.path[i].size(); e.idx = 0; e.step = 1; e.cell = G.path[i][e.sel][0]; e.layer = 0; cool(f); e.stun = 1; }
+			if (G.path[i].size() > 1) { int f = e.cell, fl = e.layer; e.sel = (e.sel + 1) % G.path[i].size(); e.idx = 0; e.step = 1; e.cell = G.path[i][e.sel][0]; e.layer = 0; if (!fl) cool(f); e.stun = 1; }
 			if (e.kind == ARCHER) {
 				e.period = max(1, e.period - 1);
 				if (!G.towers[i].empty()) { e.sel = (e.sel + 1) % G.towers[i].size(); e.cell = G.towers[i][e.sel]; }
@@ -212,18 +212,18 @@ struct P {
 	bool rope(int d) {
 		if (s.rope <= 0 || s.hl) return false;
 		int mid = s.hero + DIR[d], to = mid + DIR[d];
-		if (!groundOk(to) || height(to) != hz() || crates(to) || enemyAt(to, 0) >= 0) return false;
+		if (!groundOk(to) || F(to, slope) >= 0 || height(to) != hz() || crates(to) || enemyAt(to, 0) >= 0) return false;
 		if (F(mid, inb) && height(mid) > hz()) return false;
 		int from = s.hero; s.rope--; s.hero = to; leave(from); arrive(d, true); endTurn(); return true;
 	}
 	bool descend() {
-		if (s.hl != 1 || !groundOk(s.hero) || hz() - height(s.hero) > 3) return false;
+		if (s.hl != 1 || !groundOk(s.hero) || F(s.hero, slope) >= 0 || hz() < height(s.hero) || hz() - height(s.hero) > 3) return false;
 		s.hl = 0; arrive(2, true); endTurn(); return true;
 	}
 	bool ladder(int d) {
 		if (s.lad <= 0 || s.hl) return false;
 		int a = s.hero, b = a + DIR[d];
-		if (!groundOk(b) || hasLadder(a, b)) return false;
+		if (!groundOk(b) || F(b, slope) >= 0 || hasLadder(a, b)) return false;
 		int dh = height(b) - height(a);
 		if (dh < 2 || dh > 4) return false;
 		s.lad--; if (a > b) swap(a, b); s.la[s.nl] = a; s.lb[s.nl++] = b; endTurn(); return true;
@@ -243,11 +243,11 @@ struct P {
 	int nextIdx(int i, int st) const { const En &e = s.e[i]; const vector<int> &p = G.path[i][e.kind == TURTLE ? e.sel : 0]; int n = p.size(); if (n <= 1) return -1; int j = e.idx + st; if (G.loop[i]) return (j + n) % n; return j < 0 || j >= n ? -1 : j; }
 	void walkPath(int i) {
 		En &e = s.e[i]; const vector<int> &p = G.path[i][e.kind == TURTLE ? e.sel : 0];
-		int from = e.cell, st = e.step, j = nextIdx(i, st), l = j < 0 ? -1 : slimeLayer(i, p[j]);
+		int from = e.cell, fl = e.layer, st = e.step, j = nextIdx(i, st), l = j < 0 ? -1 : slimeLayer(i, p[j]);
 		if (l < 0) { st = -st; j = nextIdx(i, st); l = j < 0 ? -1 : slimeLayer(i, p[j]); }
 		e.step = st; if (l < 0) return;
 		e.idx = j; e.cell = p[j]; e.layer = l;
-		if (e.kind == TURTLE) cool(from);
+		if (e.kind == TURTLE && !fl) cool(from);
 		touch(e);
 	}
 	void boar(int i) {
@@ -297,6 +297,7 @@ struct P {
 			if (F(c, gate) >= 0 && !gateOpen(c) && ch >= h - 1) return;
 			if (ch == h) {
 				if (F(c, crystal) >= 0) { s.toggles ^= 1u << F(c, crystal); return; }
+				if (F(c, magnet) >= 0) return;
 				if (F(c, mirror)) { static const int A[4] = {1, 0, 3, 2}, B[4] = {3, 2, 1, 0}; d = F(c, mirror) == 1 ? A[d] : B[d]; c += DIR[d]; continue; }
 			}
 			if (c == s.hero && hz() == h) { die(); return; }

@@ -108,7 +108,7 @@ STAGES['14'] = dict(
     entities=[cells('ice', ICE14), item(6, 6)])
 
 STAGES['15'] = dict(
-    name='二つの鉄球', theme='grass', objectives=['goal'],
+    name='二つの鉄球', theme='hill', objectives=['goal'],
     points='予備の鉄球を拾うと、鉄球を2つまで持てる。\n2つの押し板を、同時に押さえておける。',
     hint='押し板の上を歩くスライムに、上から鉄球を落としてみよう。',
     heights=[
@@ -131,14 +131,18 @@ STAGES['15'] = dict(
         '.........',
         '.........',
         '.........'],
-    entities=[one('plate', 5, 3, channel='a'), one('gate', 4, 0, channel='a'),
-              one('plate', 7, 3, channel='b'), one('gate', 6, 0, channel='b'),
-              slime([(5, 3), (6, 3), (7, 3)], start=1),
-              item(0, 3, 'spare'), item(4, 4)])
+    entities=[
+        {'type': 'plate', 'cell': [5, 3], 'channel': 'a'},
+        {'type': 'gate', 'cell': [4, 0], 'channel': 'a'},
+        {'type': 'plate', 'cell': [7, 3], 'channel': 'b'},
+        {'type': 'gate', 'cell': [6, 0], 'channel': 'b'},
+        {'type': 'slime', 'path': [[5, 3], [6, 3], [7, 3]], 'mode': 'pingpong', 'start': 1},
+        {'type': 'item', 'cell': [0, 3], 'kind': 'spare'},
+        {'type': 'item', 'cell': [4, 4], 'kind': 'shard'}])
 
 
 STAGES['16'] = dict(
-    name='磁石の谷', theme='grass', objectives=['defeat'], hero_ball=False,
+    name='磁石の谷', theme='hill', objectives=['defeat'], hero_ball=False,
     points='磁石はターンの終わりに、同じ列か行にある鉄球を、となりまで引き寄せる。\n引かれた鉄球が段から落ちると、下の敵に当たる。色のついた磁石は、押し板で入り切りする。',
     hint='押し板に乗るのは、スライムが崖の真下に来たとき。',
     heights=[
@@ -161,19 +165,22 @@ STAGES['16'] = dict(
         '.T.......',
         '.........',
         '.........'],
-    entities=[one('ball', 4, 2), one('magnet', 4, 6, channel='a'), one('plate', 2, 3, channel='a'),
-              slime([(4, 4), (5, 4), (6, 4), (7, 4), (8, 4)], start=2),
-              slime([(6, 6), (7, 6), (8, 6)], start=2),
-              item(8, 4)])
+    entities=[
+        {'type': 'ball', 'cell': [4, 2]},
+        {'type': 'magnet', 'cell': [4, 6], 'channel': 'a'},
+        {'type': 'plate', 'cell': [2, 3], 'channel': 'a'},
+        {'type': 'slime', 'path': [[4, 4], [5, 4], [6, 4], [7, 4], [8, 4]], 'mode': 'pingpong', 'start': 2},
+        {'type': 'slime', 'path': [[6, 6], [7, 6], [8, 6]], 'mode': 'pingpong', 'start': 2},
+        {'type': 'item', 'cell': [8, 4], 'kind': 'shard'}])
 
 STAGES['17'] = dict(
-    name='縄わたり', theme='grass', objectives=['goal'],
+    name='縄わたり', theme='mountain', objectives=['goal'],
     points='縄を拾うと、G で2マス先の同じ高さへ渡れる（間が自分より高いと渡れない）。\n縄は1本で1回だけ使える。',
     hint='すぐ目の前の谷は、回り道でも越えられる。縄は奥の谷のために取っておこう。',
     heights=[
-        '22.222.22.',
-        '22.222.22.',
-        '22.222.22.',
+        '22.222.222',
+        '22.222.222',
+        '22.222.222',
         '1....1....',
         '000000....',
         '....0.....',
@@ -183,7 +190,7 @@ STAGES['17'] = dict(
         '..........'],
     objects=[
         '@.......G.',
-        '..........',
+        '........TT',
         '..........',
         '..........',
         '..........',
@@ -192,8 +199,10 @@ STAGES['17'] = dict(
         '..........',
         '..........',
         '..........'],
-    entities=[item(1, 1, 'rope'), slime([(0, 4), (1, 4), (2, 4), (3, 4), (4, 4)], start=4),
-              item(4, 5)])
+    entities=[
+        {'type': 'item', 'cell': [1, 1], 'kind': 'rope'},
+        {'type': 'slime', 'path': [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]], 'mode': 'pingpong', 'start': 4},
+        {'type': 'item', 'cell': [9, 2], 'kind': 'shard'}])
 
 
 STAGES['18'] = dict(
@@ -202,15 +211,15 @@ STAGES['18'] = dict(
     hint='門は弾が水晶に当たるたびに開いたり閉じたりする。開いた所で、自分より上の通り道に鉄球を置くと、弾が止まって門も開いたままになる。',
     heights=[
         '2222222...',
-        '1111112...',
-        '1111112...',
-        '1111112...',
+        '1001112...',
+        '1011112...',
+        '0111112...',
         '......2...',
         '......2...',
-        '......2...',
-        '......2...',
+        '......23..',
+        '......23..',
         '......2111',
-        '......2111'],
+        '......2112'],
     objects=[
         '..........',
         '..........',
@@ -222,15 +231,16 @@ STAGES['18'] = dict(
         '..........',
         '..........',
         '.........G'],
-    entities=[one('archer', 0, 0, dir='E', period=3, phase=1),
-              {'type': 'mirror', 'cell': [6, 0], 'kind': '\\'},
-              one('crystal', 6, 9, channel='a'),
-              one('gate', 7, 8, channel='a'),
-              item(1, 0)])
+    entities=[
+        {'type': 'archer', 'cell': [0, 0], 'dir': 'E', 'period': 3, 'phase': 1},
+        {'type': 'mirror', 'cell': [6, 0], 'kind': '\\'},
+        {'type': 'crystal', 'cell': [6, 9], 'channel': 'a'},
+        {'type': 'gate', 'cell': [7, 8], 'channel': 'a'},
+        {'type': 'item', 'cell': [1, 0], 'kind': 'shard'}])
 
 
 STAGES['19'] = dict(
-    name='はしごの台地', theme='grass', objectives=['goal'], hero_ball=False,
+    name='はしごの台地', theme='hill', objectives=['goal'], hero_ball=False,
     points='はしごを拾うと、2〜4段の崖に F で掛けられる（崖をクリックしても掛かる）。\n掛けたはしごは残るが、1本で1か所だけ。',
     hint='すぐ上の台地は、旗に近く見えるけれど行き止まり。もう1本のはしごがある台地を先に登ろう。',
     heights=[
@@ -257,9 +267,11 @@ STAGES['19'] = dict(
         '.......~~..',
         '...........',
         '........@..'],
-    entities=[item(6, 9, 'ladder'), item(1, 4, 'ladder'),
-              slime([(0, 6), (1, 6), (2, 6), (3, 6)]),
-              item(2, 0)])
+    entities=[
+        {'type': 'item', 'cell': [6, 9], 'kind': 'ladder'},
+        {'type': 'item', 'cell': [1, 4], 'kind': 'ladder'},
+        {'type': 'slime', 'path': [[0, 6], [1, 6], [2, 6], [3, 6]], 'mode': 'pingpong', 'start': 0},
+        {'type': 'item', 'cell': [2, 0], 'kind': 'shard'}])
 
 
 STAGES['20'] = dict(

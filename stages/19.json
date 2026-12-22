@@ -9,7 +9,7 @@
   "shard_solution": ["N", "S", "N", "W", "W", "N", "N", "N", "W", "W", "W", "W", "ladder:N", "N", "N", "W", "N", "E", "ladder:N", "N", "N", "N", "W", "W"],
   "start_dir": "S",
   "hero_ball": false,
-  "theme": "grass",
+  "theme": "hill",
   "heights": [
     "555333.....",
     "555333.....",

@@ -413,9 +413,11 @@ func route_click(i: int, c: Vector2i) -> bool:
 		return false
 	if height(c) < 0 or obj(c) in ["T", "R", "~"]:
 		return false
-	var other := entity_at(c)
+	var other := _ground_entity_at(c)
 	if other >= 0 and other != i:
-		return false
+		var ot: String = d["entities"][other]["type"]
+		if ot in ENEMIES or ot in ["crystal", "mirror", "magnet", "slope", "crate"]:
+			return false
 	path.append([c.x, c.y])
 	return true
 

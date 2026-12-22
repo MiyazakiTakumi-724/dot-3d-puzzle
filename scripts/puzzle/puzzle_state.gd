@@ -410,7 +410,7 @@ func is_cooled(c: Vector2i) -> bool:
 
 ## 溶岩ガメが離れたマスを冷えた岩にする（1マスに1回だけ。動く床・坂・島の外はそのまま）。
 func _cool(c: Vector2i) -> void:
-	if cooled.has(c) or _lifts.has(c) or _slopes.has(c) or height(c) < 0:
+	if cooled.has(c) or _lifts.has(c) or _slopes.has(c) or crates.has(c) or height(c) < 0:
 		return
 	cooled[c] = true
 	events.append({"t": "cool", "cell": c, "z": height(c)})
@@ -579,7 +579,7 @@ func _crate_push(dir: int) -> Dictionary:
 		return {"to": to, "fall": "lost"}  # 島の外・穴へ落ちてなくなる
 	if is_water(to) and height(to) <= base:
 		return {"to": to, "fall": "water"}
-	if blocked_by_object(to) or height(to) > base or _ball_at(to, 0):
+	if blocked_by_object(to) or _slopes.has(to) or height(to) > base or _ball_at(to, 0):
 		return {}
 	var p: int = _platforms.get(to, -99)
 	if p > height(to) and p <= base + 1:
@@ -705,12 +705,18 @@ func _drop_target(dir: int) -> Dictionary:
 		return {}
 	var z := hero_z()
 	if dir < 0:
-		if hero_layer != 1 or not ground_ok(hero):
+		if hero_layer != 1 or not ground_ok(hero) or _ball_at(hero, 0):
 			return {}
-		return {"cell": hero, "layer": 0, "kill": enemy_at(hero, 0)}
+		var fd := height(hero)
+		if fd > z:
+			return {}
+		var ed := enemy_at(hero, 0)
+		if ed >= 0 and fd >= z:
+			return {}
+		return {"cell": hero, "layer": 0, "kill": ed}
 	var to: Vector2i = hero + DIRS[dir]
 	var layer := floor_to(to, z, 0, 99)
-	if layer < 0:
+	if layer < 0 or _ball_at(to, layer):
 		return {}
 	var f := floor_height(to, layer)
 	var e := enemy_at(to, layer)
@@ -758,7 +764,8 @@ func _ball_hits(i: int, b: Vector3i) -> void:
 			e["mirror"] = not e["mirror"]
 		if e.has("paths"):
 			var p_from: Vector2i = e["cell"]
-			var p_z0 := floor_height(p_from, e["layer"])
+			var p_layer: int = e["layer"]
+			var p_z0 := floor_height(p_from, p_layer)
 			e["pno"] = (e["pno"] + 1) % e["paths"].size()
 			e["path"] = e["paths"][e["pno"]]
 			e["idx"] = 0
@@ -766,7 +773,8 @@ func _ball_hits(i: int, b: Vector3i) -> void:
 			e["cell"] = e["path"][0]
 			e["layer"] = 0
 			events.append({"t": "enemy", "i": i, "from": p_from, "to": e["cell"], "z0": p_z0, "z1": floor_height(e["cell"], 0)})
-			_cool(p_from)
+			if p_layer == 0:
+				_cool(p_from)
 			e["stun"] = 1  # 移ったターンは歩かない
 		if e["kind"] == "archer":
 			e["period"] = maxi(1, e["period"] - 1)
@@ -852,7 +860,7 @@ func can_rope(dir: int) -> bool:
 		return false
 	var mid: Vector2i = hero + DIRS[dir]
 	var to: Vector2i = hero + DIRS[dir] * ROPE_DIST
-	if not ground_ok(to) or height(to) != hero_z() or crates.has(to) or enemy_at(to, 0) >= 0:
+	if not ground_ok(to) or _slopes.has(to) or height(to) != hero_z() or crates.has(to) or enemy_at(to, 0) >= 0:
 		return false
 	if in_bounds(mid) and height(mid) > hero_z():
 		return false
@@ -876,9 +884,10 @@ func rope(dir: int, _view := -1) -> bool:
 
 ## 浮き足場から真下へ降りられるか（C）。
 func can_descend() -> bool:
-	if result != Result.PLAYING or hero_layer != 1 or not ground_ok(hero):
+	if result != Result.PLAYING or hero_layer != 1 or not ground_ok(hero) or _slopes.has(hero):
 		return false
-	return hero_z() - height(hero) <= DROP
+	var dh := hero_z() - height(hero)
+	return dh >= 0 and dh <= DROP
 
 func descend(_dir := -1, _view := -1) -> bool:
 	if not can_descend():
@@ -895,7 +904,7 @@ func can_ladder(dir: int) -> bool:
 	if result != Result.PLAYING or ladders_held <= 0 or hero_layer != 0:
 		return false
 	var to: Vector2i = hero + DIRS[dir]
-	if not ground_ok(to) or has_ladder(hero, to):
+	if not ground_ok(to) or _slopes.has(to) or has_ladder(hero, to):
 		return false
 	var dh := height(to) - height(hero)
 	return dh >= LADDER_MIN and dh <= LADDER_MAX
@@ -960,7 +969,7 @@ func _arrive(dir: int, chain: bool) -> void:
 		_slide(dir)
 	elif _teleports.has(hero):
 		var other: Vector2i = _teleports[hero]
-		if ground_ok(other) and enemy_at(other, 0) < 0 and not _ball_at(other, 0) and not crates.has(other):
+		if ground_ok(other) and not _slopes.has(other) and enemy_at(other, 0) < 0 and not _ball_at(other, 0) and not crates.has(other):
 			events.append({"t": "teleport", "from": hero, "to": other, "z0": hero_z(), "z1": height(other)})
 			hero = other
 			_arrive(dir, false)
@@ -1113,12 +1122,13 @@ func _slime_walk(i: int) -> void:
 	e["step"] = step
 	if layer < 0:
 		return
-	var z0 := floor_height(from, e["layer"])
+	var prev_layer: int = e["layer"]
+	var z0 := floor_height(from, prev_layer)
 	e["idx"] = j
 	e["cell"] = e["path"][j]
 	e["layer"] = layer
 	events.append({"t": "enemy", "i": i, "from": from, "to": e["cell"], "z0": z0, "z1": floor_height(e["cell"], layer)})
-	if e["kind"] == "turtle":
+	if e["kind"] == "turtle" and prev_layer == 0:
 		_cool(from)
 	if e["cell"] == hero and layer == hero_layer:
 		_die("touch")
@@ -1287,6 +1297,8 @@ func shot_path(i: int) -> Dictionary:
 		if ch == h:
 			if _crystals.has(c):
 				return {"cells": cells, "stop": c, "hit": "crystal", "turns": turns}
+			if _magnets.has(c):
+				return {"cells": cells, "stop": c, "hit": "wall", "turns": turns}
 			if _mirrors.has(c):
 				cells.append(c)
 				turns.append(c)
@@ -1343,12 +1355,13 @@ func preview(i: int, n: int) -> Array:
 		p.events = []
 		p._enemies_walk()
 		var e: Dictionary = p.enemies[i]
+		var eh := p.floor_height(e["cell"], e["layer"])
 		if e["kind"] == "archer":
-			out.append({"cell": e["cell"], "layer": e["layer"], "facing": e["facing"], "fires": (p.turn + e["phase"]) % e["period"] == 0, "alive": e["alive"]})
+			out.append({"cell": e["cell"], "layer": e["layer"], "h": eh, "facing": e["facing"], "fires": (p.turn + e["phase"]) % e["period"] == 0, "alive": e["alive"]})
 			if e["rotate"] != 0:
 				e["facing"] = posmod(e["facing"] + e["rotate"], 4)
 		else:
-			out.append({"cell": e["cell"], "layer": e["layer"], "alive": e["alive"]})
+			out.append({"cell": e["cell"], "layer": e["layer"], "h": eh, "alive": e["alive"]})
 		p.result = Result.PLAYING
 	return out
 

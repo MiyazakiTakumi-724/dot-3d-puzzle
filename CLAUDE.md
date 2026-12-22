@@ -50,9 +50,9 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
   HUD のボタン・地方のはじめの言葉・2つ先まで開く・start_ladders/start_ropes・作る画面のやり直し・詰みのヒント）を取り込んだ（37ff350）。
   甲虫を溶岩ガメに入れかえ（ユーザーが選んだ）、ユーザーのマップ設計の考え方（`docs/stage-design-principles.md`）に沿って本編50面と裏10面を作り直した。
   作り方は `tools/stage_gen/`（下の「ステージを作る」）。
-- 2026-12-22 の見直し（design.md 12章）：置いた物が効いていない面・四角く平らな面を作り直した。動く床を23面で初めて出した。川の箱が沈まない不具合（水のマスに高さがなかった）を直した。
+- 2026-12-22 の見直し（design.md 12章）：置いた物が効いていない面・四角く平らな面を作り直した。動く床は26面で初めて出る。PC のフォルダの 2026-12-10〜11 の編集も取り込んだ。川の箱が沈まない不具合（水のマスに高さがなかった）を直した。
   面を足す・変えるときは `tools/stage_gen/fast.py --review NN` で、置いた物が全部効いているかを確かめる。
-- テストはGUTで173件、すべて通る（30秒ほど）。
+- テストはGUTで183件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -123,6 +123,7 @@ scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲ�
                  stack_sprite.gd はそれを draw_texture_rect_region で描く（copy_layers・layer_count）。
                  警告をなくすため、terrain.gd（使っていない変数・引数）と atmosphere.gd（len という名前）を少し直した（動きは同じ）。
                  2026-11-29：stack_sprite.gd に white_flash（flash.gdshader）と hit_shake を足した。sfx.gd の play に pitch（音の高さ）を足した。
+                 2026-12-10（PC）：stack_sprite.gd の Z_PER_PX を10に・浮き足場の下の奥行き、terrain.gd に cooled（冷えた岩）の面。
                  2026-12-22：atmosphere.gd の霧・溶岩・塔の明かりを上げた（暗くて段差が見えにくかった）。
                  hit_spark.gd・defeat_fx.gd・flash.gdshader はアクションゲームから写した（defeat_fx は _layers の代わりに copy_layers を使う）。
 tests/           GUTのテスト

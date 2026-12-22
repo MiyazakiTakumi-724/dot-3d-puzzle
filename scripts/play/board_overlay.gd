@@ -187,6 +187,7 @@ func _draw_aim(st: PuzzleState) -> void:
 						var rpoly := _cell_poly(ev["to"], float(ev["z1"]) + 0.03, 0.75)
 						rpoly.append(rpoly[0])
 						draw_polyline(rpoly, rc, 0.75)
+				_draw_cool_preview(pv["events"])
 			if hit_enemy:
 				col = Color(1.0, 0.5, 0.3, 0.95)
 			aim_tip = ("真下に鉄球を落とす" if act[1] == -1 else "鉄球を落とす") + ("（倒せる！）" if hit_enemy else "")
@@ -231,6 +232,7 @@ func _draw_aim(st: PuzzleState) -> void:
 						_arrow(_pt(ev["from"], float(ev["z0"]) + 0.25), _pt(ev["to"], float(ev["z1"]) + 0.25), scol, 0.75)
 						if aim_tip == "":
 							aim_tip = "ワープ床で移動" if ev["t"] == "teleport" else ("ジャンプ台で2マス先へ跳ぶ" if ev["t"] == "spring" else "氷の上をすべる")
+				_draw_cool_preview(pv["events"])
 				if pv["hero"] != c:
 					var epoly := _cell_poly(pv["hero"], float(pv["hero_z"]) + 0.03, 0.8)
 					epoly.append(epoly[0])
@@ -249,6 +251,21 @@ func _draw_aim(st: PuzzleState) -> void:
 	poly.append(poly[0])
 	draw_polyline(poly, col, 0.75)
 
+## 次ターンに溶岩ガメが冷やして+1段高くするマスを、暖かい橙色の枠と＋印で予告する。
+func _draw_cool_preview(events: Array) -> void:
+	for ev in events:
+		if ev.get("t", "") != "cool":
+			continue
+		var cc: Vector2i = ev["cell"]
+		var cz := float(ev.get("z", 0)) + 0.04
+		var cpoly := _cell_poly(cc, cz, 0.78)
+		cpoly.append(cpoly[0])
+		var col := Color(1.0, 0.62, 0.25, 0.85)
+		draw_polyline(cpoly, col, 0.75)
+		var mid := _pt(cc, cz)
+		draw_line(mid + Vector2(-1.6, 0.0), mid + Vector2(1.6, 0.0), col, 0.75)
+		draw_line(mid + Vector2(0.0, -1.6), mid + Vector2(0.0, 1.6), col, 0.75)
+
 ## 歩く敵（スライム・イノシシ）のこれからの動き。
 func _draw_routes(st: PuzzleState, list: Array) -> void:
 	var segs: Array = []  # {i, a, b, ha, hb, k}
@@ -265,7 +282,7 @@ func _draw_routes(st: PuzzleState, list: Array) -> void:
 		for k in plan.size():
 			var c: Vector2i = plan[k]["cell"]
 			var alive: bool = plan[k]["alive"]
-			var h := float(st.floor_height(c, plan[k]["layer"])) if st.in_bounds(c) else ph - 2.0
+			var h := float(plan[k].get("h", st.floor_height(c, plan[k]["layer"]))) if st.in_bounds(c) else ph - 2.0
 			if not alive:
 				if c != prev:
 					segs.append({"i": i, "a": prev, "b": c, "ha": ph, "hb": h, "k": k})

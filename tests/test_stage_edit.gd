@@ -191,7 +191,7 @@ func test_tool_groups_cover_every_tool_once() -> void:
 	assert_eq(StageEdit.group_of("erase"), -1)
 
 func test_new_enemies_can_be_placed_and_set_up() -> void:
-	# 2026-11-27 の4回目：狼・甲虫・影も作る画面で置ける（図鑑で見ていれば）
+	# 2026-11-27 の4回目：狼・溶岩ガメ・影も作る画面で置ける（図鑑で見ていれば）
 	var e := StageEdit.blank(6)
 	e.apply("wolf", Vector2i(1, 1))
 	var w := e.entity_at(Vector2i(1, 1))
@@ -297,3 +297,12 @@ func test_set_result_records_solution_and_roundtrip_extra_fields() -> void:
 	assert_eq(back.get("start_ladders", 0), 2)
 	assert_eq(back.get("start_ropes", 0), 1)
 	assert_eq(back.get("solution", []), ["E", "E", "S", "S", "E", "S"])
+
+func test_route_click_allows_floor_gimmicks_and_blocks_obstacles() -> void:
+	var e := StageEdit.blank(6)
+	e.apply("plate", Vector2i(3, 2))
+	e.apply("crystal", Vector2i(3, 3))
+	e.apply("slime", Vector2i(2, 2))
+	var s := e.entity_at(Vector2i(2, 2))
+	assert_true(e.route_click(s, Vector2i(3, 2)), "押し板の上は道を通せる")
+	assert_false(e.route_click(s, Vector2i(3, 3)), "水晶の上は道を通せない")

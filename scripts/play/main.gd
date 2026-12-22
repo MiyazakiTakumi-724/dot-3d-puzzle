@@ -44,6 +44,9 @@ var _free_look := false
 var _right_from := Vector2(-1, -1)
 var _free_angle := 0.0
 var _free_pan := Vector2.ZERO
+var _cam_tween: Tween
+var _cam_target := 0.0
+var _last_occ_tex: Texture2D
 
 ## 陸が1倍で収まらないステージは、はじめは全体を見る（2026-11-29：正方形の大きさでなく陸の大きさで。ViewFit）。
 static func near_default(s: StageData) -> bool:
@@ -56,7 +59,7 @@ const HUD_SHIFT := 7.0
 func _far_zoom() -> float:
 	return minf(0.5, ViewFit.far_zoom(board.stage)) if mode == "edit" else ViewFit.far_zoom(board.stage)
 
-func set_zoom(near: bool) -> void:
+func set_zoom(near: bool, silent := false) -> void:
 	if near == zoomed_in:
 		return
 	zoomed_in = near
@@ -64,7 +67,8 @@ func set_zoom(near: bool) -> void:
 	board.scale = Vector2.ONE * z
 	board.position = StackCamera.SCREEN_CENTER * (1.0 - z)
 	StackSprite.view_extent = 1.0 / z
-	Sfx.play("ui_click")
+	if not silent:
+		Sfx.play("ui_click")
 
 func _ready() -> void:
 	Sfx.attach(self)
@@ -190,7 +194,10 @@ func _load_stage(i: int, show_points := false) -> void:
 	current = i
 	var s := StageData.load_file("res://stages/%s.json" % stage_ids[i])
 	board.setup(camera, s)
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
 	camera.angle = 0.0
+	_cam_target = 0.0
 	camera.focus = board.center()
 	camera.focus_height = 8.0
 	var id: String = stage_ids[i]
@@ -210,6 +217,7 @@ func _sync_atmo() -> void:
 	var t := board.stage.theme if board.stage.theme in Atmosphere.THEMES else "grass"
 	atmo.set_theme(t)
 	var tex := board.occluder_texture()
+	_last_occ_tex = tex
 	if tex != null:
 		atmo.set_occluder_map(tex, board.map_size_vec(), ShadowMap.HEIGHT_RANGE)
 
@@ -240,10 +248,11 @@ func start_stage(i: int) -> void:
 		hud.show_intro(Regions.LIST[r]["name"], msg)
 	board.demo = false
 	camera.angle = -PI / 8  # 少し斜めから（向きが分かりやすい）
+	_cam_target = camera.angle
 	menus.close()
 	hud.visible = true
 	zoomed_in = not near_default(board.stage)
-	set_zoom(near_default(board.stage))
+	set_zoom(near_default(board.stage), true)
 	_music(Bgm.track_for(id, board.stage))
 	Sfx.play("ui_open")
 
@@ -252,7 +261,7 @@ func show_menu(page := "title") -> void:
 	mode = ""
 	editor.visible = false
 	zoomed_in = false
-	set_zoom(true)
+	set_zoom(true, true)
 	_load_stage(0 if page == "title" else current)
 	board.demo = true
 	board.spin = true
@@ -371,8 +380,9 @@ func open_editor(id: String) -> void:
 	editor.open_edit(e, id)
 	board.demo = true
 	camera.angle = -PI / 8
+	_cam_target = camera.angle
 	zoomed_in = true
-	set_zoom(false)
+	set_zoom(false, true)
 	_sync_atmo()
 	_music("title")
 	Sfx.play("ui_open")
@@ -385,7 +395,7 @@ func _back_to_editor() -> void:
 	editor.open_edit(editor.edit, editor.custom_id)
 	board.demo = true
 	zoomed_in = true
-	set_zoom(false)
+	set_zoom(false, true)
 	_sync_atmo()
 
 func _test_custom() -> void:
@@ -416,6 +426,7 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	board.demo = false
 	board.marks = []
 	camera.angle = -PI / 8
+	_cam_target = camera.angle
 	camera.focus = board.center()
 	hud.show_stage(label, s, false)
 	hud.set_hint_ready(false)
@@ -423,7 +434,7 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	menus.close()
 	hud.visible = true
 	zoomed_in = not near_default(s)
-	set_zoom(near_default(s))
+	set_zoom(near_default(s), true)
 	_sync_atmo()
 	Sfx.play("ui_open")
 
@@ -662,20 +673,28 @@ func _pad_motion(event: InputEventJoypadMotion) -> void:
 
 ## パッドの LB・RB：カメラを90°ずつ回す（ターンは使わない）。
 func _turn_camera(sign_: float) -> void:
-	var tw := create_tween()
-	tw.tween_property(camera, "angle", camera.angle + sign_ * PI / 2.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if _cam_tween == null or not _cam_tween.is_valid():
+		_cam_target = camera.angle
+	else:
+		_cam_tween.kill()
+	_cam_target += sign_ * PI / 2.0
+	_cam_tween = create_tween()
+	_cam_tween.tween_property(camera, "angle", _cam_target, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	Sfx.play("ui_click")
 
 ## ホイールを押している間：自由に見る。離すと押す前の向きと場所へ戻る。
 func set_free_look(on: bool) -> void:
 	if on == _free_look:
 		return
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
 	_free_look = on
 	if on:
 		_free_angle = camera.angle
 		_free_pan = Vector2.ZERO
 	else:
 		camera.angle = _free_angle
+		_cam_target = _free_angle
 		_free_pan = Vector2.ZERO
 
 func _process(delta: float) -> void:
@@ -707,6 +726,10 @@ func _process(delta: float) -> void:
 		th += _hero_nudge(target, th)
 	camera.focus_height = lerpf(camera.focus_height, th, minf(1.0, delta * 4.0))
 	if atmo:
+		var cur_tex := board.occluder_texture()
+		if cur_tex != null and cur_tex != _last_occ_tex:
+			_last_occ_tex = cur_tex
+			atmo.set_occluder_map(cur_tex, board.map_size_vec(), ShadowMap.HEIGHT_RANGE)
 		atmo.board_scale = board.scale.x
 		atmo.focus_height = camera.focus_height
 		var lit := board.lights(atmo.is_dark())
