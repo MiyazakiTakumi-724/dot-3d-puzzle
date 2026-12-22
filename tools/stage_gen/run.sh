@@ -8,4 +8,4 @@ import $mod
 from stagegen import write
 ids = sys.argv[1:] or list($mod.STAGES)
 for i in ids: write(i, $mod.STAGES[i])
-" "$@" && ./solve.sh "$@"
+" "$@" && sh ./solve.sh "$@"

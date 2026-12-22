@@ -162,7 +162,7 @@ func _build_title() -> void:
 	var settings := _button(p, "設定", Vector2(110, 132), 100, func(): open("settings"))
 	_title_help = _text(p, Vector2(0, 156), 320, "", false, DIM)
 	_help_on(_start_button, "1面から遊ぶ")
-	_help_on(_continue_button, "まだクリアしていない、つづきの面から遊ぶ")
+	_help_on(_continue_button, "いちばん先の面から遊ぶ")
 	_help_on(pick, "地方と面を選んで遊ぶ。星と記憶のかけらもここで見られる")
 	_help_on(custom, "自分で箱庭を作って遊ぶ")
 	_help_on(codex, "これまでに出会った敵・ギミック・地形・アイテムを見る")

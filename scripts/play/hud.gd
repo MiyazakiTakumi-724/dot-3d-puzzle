@@ -345,18 +345,21 @@ func show_stage(number: String, s: StageData, show_points: bool, shard_status :=
 static func help_text(s: StageData) -> String:
 	var kinds := s.kinds()
 	var k := func(a: String) -> String: return KeyBinds.label(a)
-	var lines := ["%s%s%s%s・矢印　1マス歩く（1ターン）" % [k.call("move_up"), k.call("move_left"), k.call("move_down"), k.call("move_right")],
-		"Shift＋方向　向きだけ変える（ターンを使わない）",
+	# 画面（180px）に収まるように、1行に2つまでまとめる（全部の道具がある面でも9行まで）
+	var lines := ["%s%s%s%s・矢印　歩く（1ターン）　Shift＋方向　向きだけ" % [k.call("move_up"), k.call("move_left"), k.call("move_down"), k.call("move_right")],
 		"%s・となりをクリック　鉄球を落とす" % k.call("drop")]
 	if kinds.has("platform"):
-		lines.append("%s　浮き足場から真下へ降りる　%s・自分をクリック　真下へ鉄球" % [k.call("descend"), k.call("drop_down")])
+		lines.append("浮き足場で　%s　真下へ降りる　%s　真下へ鉄球" % [k.call("descend"), k.call("drop_down")])
+	var tools := PackedStringArray()
 	if kinds.has("ladder"):
-		lines.append("%s　はしごを掛ける" % k.call("ladder"))
+		tools.append("%s　はしごを掛ける" % k.call("ladder"))
 	if kinds.has("rope"):
-		lines.append("%s　縄で2マス先へ渡る" % k.call("rope"))
-	lines.append("右クリック・ダブルクリック　敵と仕掛けの動き（%s で全部）" % k.call("routes"))
-	lines.append("右ドラッグ・%s/%s　カメラを回す　ホイール長押し　自由に見る" % [k.call("cam_left"), k.call("cam_right")])
-	lines.append("%s・ホイール　近く／全体" % k.call("view"))
+		tools.append("%s　縄で2マス先へ" % k.call("rope"))
+	if not tools.is_empty():
+		lines.append("　".join(tools))
+	lines.append("右クリック　敵と仕掛けの動き　%s　全部の動き" % k.call("routes"))
+	lines.append("右ドラッグ・%s/%s　カメラを回す　%s　近く／全体" % [k.call("cam_left"), k.call("cam_right"), k.call("view")])
+	lines.append("ホイール長押し　自由に見る")
 	lines.append("%s　1手戻す　%s　やり直す　%s　ポイント" % [k.call("undo"), k.call("retry"), k.call("points")])
 	lines.append("キーは設定で変えられる。ゲームパッドでも遊べる")
 	return "\n".join(lines)
@@ -451,7 +454,7 @@ func show_info(kind: String) -> void:
 	_info_title.text = {"points": "ポイント", "hint": "ヒント", "controls": "操作", "intro": _intro_title}[kind]
 	_info_text.text = text
 	# ポイントとヒントは画面の下の帯（箱庭を隠さない。2026-11-29、#017・#085）。操作の説明・地域導入は真ん中
-	_info_text.custom_minimum_size = Vector2(270 if kind in ["controls", "intro"] else 296, 0)
+	_info_text.custom_minimum_size = Vector2(270 if kind == "intro" else 296, 0)
 	var foot_key: String = _points_key() if kind == "points" else (_hint_key() if kind == "hint" else KeyBinds.label("controls"))
 	if kind == "intro":
 		_info_foot.text = "クリック・歩くと閉じる"
