@@ -3,10 +3,10 @@
   "points": "射手の弾は、同じ高さの狼も倒す。狼を弾の通り道へ連れて行こう。",
   "hint": "鉄球は1つだけ。森の中の狼には、鉄球を落とすと拾いに行けない。狼は射手にまかせて、最後に射手を倒そう。",
   "objectives": ["defeat"],
-  "par": 24,
+  "par": 26,
   "best": 19,
   "solution": ["E", "drop:E", "E", "E", "E", "N", "N", "E", "N", "N", "N", "N", "N", "N", "W", "W", "W", "W", "drop:S"],
-  "shard_solution": ["E", "drop:E", "E", "E", "E", "N", "N", "E", "N", "N", "N", "E", "W", "N", "N", "N", "W", "W", "W", "W", "drop:S"],
+  "shard_solution": ["E", "E", "E", "E", "N", "N", "E", "N", "N", "N", "N", "N", "N", "W", "W", "W", "W", "W", "W", "W", "E", "E", "drop:E", "E", "drop:S"],
   "start_dir": "S",
   "theme": "mist",
   "heights": [
@@ -18,7 +18,7 @@
     ".2000000002.",
     ".2000000002.",
     ".2222222222.",
-    ".1.......1..",
+    ".0.......1..",
     ".1111111111.",
     "............",
     "............"
@@ -41,6 +41,6 @@
     {"type": "archer", "cell": [6, 2], "dir": "S", "period": 2, "phase": 0},
     {"type": "wolf", "cell": [8, 4]},
     {"type": "wolf", "cell": [3, 6]},
-    {"type": "item", "cell": [11, 4], "kind": "shard"}
+    {"type": "item", "cell": [3, 1], "kind": "shard"}
   ]
 }

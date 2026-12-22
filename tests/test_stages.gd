@@ -66,8 +66,60 @@ func test_first_five_are_small_and_later_ones_use_natural_height():
 		var hs := {}
 		for row in s.heights:
 			for h in row:
-				hs[h] = true
-		assert_gte(hs.size(), 3, "%s は高さが3種類以上（自然な地形）" % names[i])
+				if h >= 0:
+					hs[h] = true
+		assert_gte(hs.size(), 3, "%s は陸の高さが3種類以上（自然な地形）" % names[i])
+	for id in Regions.all_ids():
+		if not Regions.is_hidden(id):
+			continue
+		var s := StageData.load_file("res://stages/%s.json" % id)
+		var hs := {}
+		for row in s.heights:
+			for h in row:
+				if h >= 0:
+					hs[h] = true
+		assert_gte(hs.size(), 3, "%s は陸の高さが3種類以上（自然な地形）" % id)
+
+func test_heights_only_use_digits_and_dots():
+	var paths: Array = []
+	for n in _names():
+		paths.append("res://stages/" + n)
+	for id in Regions.all_ids():
+		if Regions.is_hidden(id):
+			paths.append("res://stages/%s.json" % id)
+	for p in paths:
+		var d = JSON.parse_string(FileAccess.get_file_as_string(p))
+		assert_true(typeof(d) == TYPE_DICTIONARY, "%s が読める" % p)
+		for row: String in d.get("heights", []):
+			for i in row.length():
+				var ch := row[i]
+				assert_true(ch == "." or (ch >= "0" and ch <= "9"), "%s の heights に不正文字 '%s'" % [p, ch])
+		var hs: Array = d.get("heights", [])
+		for ent in d.get("entities", []):
+			if not ent is Dictionary or not ent.has("path"):
+				continue
+			for c in ent["path"]:
+				var x := int(c[0])
+				var y := int(c[1])
+				assert_true(y >= 0 and y < hs.size() and x >= 0 and x < String(hs[y]).length() and String(hs[y])[x] != ".", "%s の巡回マス %s が陸地外" % [p, str(c)])
+
+func test_every_codex_entry_appears_in_main_stages():
+	var seen := {}
+	for n in _names():
+		for k in _load(n).kinds():
+			seen[k] = true
+	for id in Codex.ENTRIES:
+		if not Codex.ALWAYS.has(id):
+			assert_true(seen.has(id), "図鑑 %s が本編50面のどこかに登場する" % id)
+
+func test_every_main_stage_shard_is_collectible_with_detour():
+	for n in _names():
+		var s := _load(n)
+		assert_false(s.shard_solution.is_empty(), "%s に shard_solution がある" % n)
+		assert_gte(s.shard_solution.size(), s.best + 2, "%s のかけら寄り道は +2 以上" % n)
+		var p := PuzzleSolver.replay(s, s.shard_solution)
+		assert_eq(p.result, PuzzleState.Result.CLEARED, "%s の shard_solution でクリアできる" % n)
+		assert_true(p.shard_got, "%s の shard_solution でかけらを取っている" % n)
 
 func test_hidden_stages_clear_with_their_solution():
 	for id in Regions.all_ids():
@@ -79,3 +131,35 @@ func test_hidden_stages_clear_with_their_solution():
 		assert_eq(p.turn, s.best, "%s の手順の長さが best" % id)
 		assert_eq(s.par, PuzzleSolver.par_for(s.best), "%s の目標ターン数" % id)
 		assert_ne(s.points, "", "%s にポイントがある" % id)
+
+func test_no_entity_overlaps_solid_object():
+	var paths: Array = []
+	for n in _names():
+		paths.append("res://stages/" + n)
+	for id in Regions.all_ids():
+		if Regions.is_hidden(id):
+			paths.append("res://stages/%s.json" % id)
+	for p in paths:
+		var d = JSON.parse_string(FileAccess.get_file_as_string(p))
+		assert_true(typeof(d) == TYPE_DICTIONARY, "%s が読める" % p)
+		var objs: Array = d.get("objects", [])
+		for ent in d.get("entities", []):
+			if not ent is Dictionary:
+				continue
+			var coords: Array = []
+			if ent.has("cell"):
+				coords.append(ent["cell"])
+			for c in ent.get("cells", []):
+				coords.append(c)
+			for c in ent.get("path", []):
+				coords.append(c)
+			for c in ent.get("dens", []):
+				coords.append(c)
+			for pt in ent.get("paths", []):
+				for c in pt:
+					coords.append(c)
+			for c in coords:
+				var x := int(c[0])
+				var y := int(c[1])
+				var ch: String = String(objs[y])[x] if y >= 0 and y < objs.size() and x >= 0 and x < String(objs[y]).length() else "."
+				assert_false(ch in ["T", "R", "~"], "%s の %s %s が障害物 '%s' と重ならない" % [p, str(ent.get("type", "")), str(c), ch])

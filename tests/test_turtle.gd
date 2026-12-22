@@ -93,3 +93,22 @@ func test_solver_beats_a_small_turtle_stage():
 		"entities": [{"type": "turtle", "path": [[1, 1], [2, 1], [3, 1]], "mode": "pingpong"}], "objectives": ["defeat"]})
 	var r := PuzzleSolver.solve(s)
 	assert_gt(r["turns"], 0, "解ける")
+
+func test_turtle_on_platform_or_crate_does_not_cool_ground():
+	var p := _state(["0200", "0000"], ["@...", "...."], [
+		{"type": "platform", "cells": [[1, 0], [2, 0]], "h": 2},
+		{"type": "turtle", "path": [[1, 0], [2, 0]], "layer": 1},
+		{"type": "turtle", "path": [[2, 1], [3, 1]]},
+		{"type": "crate", "cells": [[2, 1]]},
+	])
+	assert_true(p.move(S))
+	assert_false(p.is_cooled(Vector2i(1, 0)), "浮き足場上のカメは下の地面を冷やさない")
+	assert_false(p.is_cooled(Vector2i(2, 1)), "木箱のあるマスは冷やさない")
+
+func test_preview_includes_cooled_height():
+	var p := _state(["0000", "0000"], ["@...", "...."], [{"type": "turtle", "path": [[2, 1], [3, 1]]}])
+	var plan := p.preview(0, 3)
+	assert_eq(plan[0]["cell"], Vector2i(3, 1))
+	assert_eq(plan[0]["h"], 0)
+	assert_eq(plan[1]["cell"], Vector2i(2, 1))
+	assert_eq(plan[1]["h"], 1, "折り返したときは冷えた岩の高さ 1 になる")

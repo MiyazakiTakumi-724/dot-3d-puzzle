@@ -472,7 +472,7 @@ static func lava_turtle() -> VoxelModel:
 				VoxelDraw.fill(m, Vector3i(x, y, 0), Vector3i(x + 2, y + 2, 3), skin.darkened(0.2))
 		# 頭と首
 		VoxelDraw.ellipsoid(m, Vector3(10.5, 22.0, 5.0), Vector3(3.5, 3.5, 3.0), skin)
-		_eyes_puzzle(m, 25, 6, [8, 12])
+		_eyes_puzzle(m, 25, 6, [9, 12])
 		# 甲羅：低いドーム
 		VoxelDraw.ellipsoid(m, Vector3(10.5, 11.5, 4.0), Vector3(9.5, 10.5, 7.0), rock, func(p: Vector3i) -> bool: return p.z >= 2)
 		# 甲羅のふち

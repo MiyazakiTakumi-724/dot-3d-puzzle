@@ -58,9 +58,8 @@ var tuft_mesh: ArrayMesh
 ## 輪切りを回すと、マスより少し大きく見えるので、その分の余裕。
 const VISIBLE_MARGIN := 24.0
 
-## 奥行き1pxあたりの z_index。この中で draw_bias（0〜7）で順番を決める。
-## 地面 0、目印 1、敵・墓石 2、プレイヤー 2、鉄球・弾 3、木や岩 5（Terrain.DECO_BIAS）。
-const Z_PER_PX := 8
+## 奥行き1pxあたりの z_index（-2〜7 の bias 幅10が隣の段に食み出さない間隔）。
+const Z_PER_PX := 10
 
 ## 足元の円がかかるマスのうち、高さが h と同じで壁でないマス（と自分のマス）の、一番手前の中心の奥行き。
 ## 高いマスや壁は、手前にあればキャラを隠すのが正しいので数えない。低いマスは上の面がキャラにかからないので
@@ -156,7 +155,8 @@ func refresh() -> void:
 		var own := HeightMap.world_to_cell(world_pos)
 		var own_depth := camera.depth_key(HeightMap.cell_center(own))
 		var m := _sort_map()
-		if m != null:
+		# bias == 1 は浮き足場の下に入っている状態。足場の外の手前マスへ奥行きを飛ばすと足場の上に抜けてしまうので own_depth に保つ。
+		if m != null and bias != 1:
 			depth = sort_depth(camera, m, world_pos, base_height, sort_radius)
 		else:
 			depth = own_depth

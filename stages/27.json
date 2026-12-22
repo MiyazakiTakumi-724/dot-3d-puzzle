@@ -3,10 +3,10 @@
   "points": "狼は氷の上でも滑らない。主人公は滑るので、一度に遠くへ行ける。",
   "hint": "狼の通り道に鉄球を置くと、狼は止まる。滑りこめば、鉄球を拾って止まれる。",
   "objectives": ["goal"],
-  "par": 29,
-  "best": 22,
-  "solution": ["N", "E", "W", "S", "S", "E", "W", "drop:N", "N", "S", "drop:N", "S", "N", "E", "N", "E", "S", "E", "S", "E", "N", "N"],
-  "shard_solution": ["N", "E", "W", "S", "S", "E", "W", "drop:N", "N", "S", "drop:N", "S", "N", "E", "N", "E", "S", "E", "S", "E", "drop:N", "S", "N", "drop:N", "W", "N", "N", "E"],
+  "par": 26,
+  "best": 19,
+  "solution": ["E", "E", "N", "drop:S", "W", "S", "S", "E", "W", "E", "E", "N", "E", "S", "E", "S", "E", "N", "N"],
+  "shard_solution": ["E", "E", "N", "drop:S", "W", "S", "S", "E", "W", "E", "E", "N", "E", "S", "E", "S", "E", "drop:N", "S", "N", "drop:N", "W", "N", "N", "E"],
   "start_dir": "S",
   "theme": "mist",
   "heights": [
@@ -20,7 +20,7 @@
     ".000000000.",
     ".000000000.",
     ".000000000.",
-    ".11........"
+    ".112......."
   ],
   "objects": [
     ".........G.",

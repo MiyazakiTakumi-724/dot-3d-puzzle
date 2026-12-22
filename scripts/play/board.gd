@@ -255,8 +255,8 @@ func _deco(include_dyn := false) -> Dictionary:
 				if stage.theme == "lava" and state.is_water(c):
 					d[c + OFFSET] = "lava"  # 溶岩の谷の水は溶岩に見せる（ルールは水と同じ）
 	for c: Vector2i in state.cooled:
-		if not d.has(c + OFFSET):
-			d[c + OFFSET] = "paving"  # 溶岩ガメの冷えた岩は石の面に見せる
+		if not d.has(c + OFFSET) or d[c + OFFSET] == "flower":
+			d[c + OFFSET] = "cooled"  # 溶岩ガメの冷えた岩は石の面に見せる（まわりの未冷却マスに石畳を広げない）
 	if rich_graphics:
 		if stage.theme in ["mist", "tower"]:
 			for y in stage.size.y:
@@ -539,7 +539,7 @@ func _build_actors() -> void:
 		ch.free()
 	_hero = _actor(_hero_model(""), 2)
 	_hero.shadow_radius = 4.0
-	_hero.sort_radius = 8.2
+	_hero.sort_radius = 3.8
 	_ball_sprites.clear()
 	for k in 2:
 		_add_ball_sprite()
@@ -548,7 +548,19 @@ func _build_actors() -> void:
 		var s := _actor(enemy_model(e["kind"], e.get("boss", false)), 2)
 		s.voxel_scale = model_scale(("boss_" if e.get("boss", false) else "") + e["kind"])
 		s.shadow_radius = 5.0
-		s.sort_radius = 10.5 if e.get("boss", false) else (9.2 if e["kind"] == "boar" else 8.2)
+		s.sort_radius = 3.8
+		if e.has("facing"):
+			s.turn = dir_turn(e["facing"])
+		elif e["kind"] in ["slime", "turtle"] and e["path"].size() > 1:
+			var next_idx: int = e["idx"] + e["step"]
+			if e["mode"] == "loop":
+				next_idx = posmod(next_idx, e["path"].size())
+			elif next_idx < 0 or next_idx >= e["path"].size():
+				next_idx = e["idx"] - e["step"]
+			if next_idx >= 0 and next_idx < e["path"].size():
+				var d: Vector2i = e["path"][next_idx] - e["cell"]
+				if d != Vector2i.ZERO and PuzzleState.DIRS.has(d):
+					s.turn = dir_turn(PuzzleState.DIRS.find(d))
 		_enemy_sprites.append(s)
 	_ghosts = _ghosts.filter(func(g): return is_instance_valid(g))
 	if stage.has_platforms():
@@ -558,6 +570,7 @@ func _build_actors() -> void:
 func _add_ball_sprite() -> StackSprite:
 	var b := _actor(HeroModel.ball_model(HERO_BALL), 3)
 	b.shadow_radius = 3.0
+	b.sort_radius = 3.8
 	b.sort_map = map
 	_ball_sprites.append(b)
 	if stage.has_platforms():
@@ -1162,7 +1175,8 @@ func _play_sounds() -> void:
 			"boss_hit":
 				pass  # 鉄球が当たった瞬間に（_burst）
 			"cool":
-				Sfx.play("stomp")
+				Sfx.play("stomp", world(ev["cell"]), -2.0)
+				_spawn_dust(ev["cell"], ev["z"], 1, Color("ff8a2a"))
 			"boss_stun":
 				Sfx.play("stomp")
 				camera.shake(2.0)

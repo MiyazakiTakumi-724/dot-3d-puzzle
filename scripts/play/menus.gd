@@ -151,22 +151,24 @@ func _back_button(parent: Control) -> void:
 
 func _build_title() -> void:
 	var p := _page("title")
-	_text(p, Vector2(0, 24), 320, "灯りの瞳　箱庭外伝", true, GOLD)
-	_title_crown = _text(p, Vector2(0, 41), 320, "", false, DIM)
+	_text(p, Vector2(0, 20), 320, "灯りの瞳　箱庭外伝", true, GOLD)
+	_title_crown = _text(p, Vector2(0, 37), 320, "", false, DIM)
 	# はじめて：そのまま1面へ（基本ルールはステージを選ぶ画面のボタンから）。遊んだことがあれば：つづきの面へ
-	_start_button = _button(p, "はじめる", Vector2(110, 56), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
-	_continue_button = _button(p, "つづき", Vector2(110, 56), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
-	var pick := _button(p, "ステージを選ぶ", Vector2(110, 75), 100, func(): open("stages"))
-	var custom := _button(p, "カスタム", Vector2(110, 94), 100, func(): open("custom"))
-	var codex := _button(p, "図鑑", Vector2(110, 113), 100, func(): open("codex"))
-	var settings := _button(p, "設定", Vector2(110, 132), 100, func(): open("settings"))
-	_title_help = _text(p, Vector2(0, 156), 320, "", false, DIM)
+	_start_button = _button(p, "はじめる", Vector2(110, 51), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	_continue_button = _button(p, "つづき", Vector2(110, 51), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	var pick := _button(p, "ステージを選ぶ", Vector2(110, 68), 100, func(): open("stages"))
+	var custom := _button(p, "カスタム", Vector2(110, 85), 100, func(): open("custom"))
+	var codex := _button(p, "図鑑", Vector2(110, 102), 100, func(): open("codex"))
+	var settings := _button(p, "設定", Vector2(110, 119), 100, func(): open("settings"))
+	var quit_btn := _button(p, "ゲームを閉じる", Vector2(110, 136), 100, func(): get_tree().quit())
+	_title_help = _text(p, Vector2(0, 158), 320, "", false, DIM)
 	_help_on(_start_button, "1面から遊ぶ")
 	_help_on(_continue_button, "まだクリアしていない、つづきの面から遊ぶ")
 	_help_on(pick, "地方と面を選んで遊ぶ。星と記憶のかけらもここで見られる")
 	_help_on(custom, "自分で箱庭を作って遊ぶ")
 	_help_on(codex, "これまでに出会った敵・ギミック・地形・アイテムを見る")
 	_help_on(settings, "音・カメラ感度・速さ・演出・全画面・キー割り当て")
+	_help_on(quit_btn, "ゲームを終了する")
 
 ## ボタンにカーソルを重ねるか、キーで選ぶと、下に説明を出す（#227 メニューにヘルプを）。
 func _help_on(b: Button, text: String) -> void:
