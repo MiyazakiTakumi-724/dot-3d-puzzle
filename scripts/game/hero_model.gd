@@ -453,7 +453,7 @@ static func _wing_helm(m: VoxelModel, s: Dictionary) -> void:
 	var gem: Color = s.get("gem", NONE)
 	var r := HEAD_RADIUS + Vector3(1.5, 1.5, 1.3)
 	_ellipsoid(m, HEAD_CENTER, r, helm, func(p: Vector3i) -> bool:
-		var brow := 28 if absi(p.x - 13.5) <= 2.5 else 29
+		var brow := 28 if absf(p.x - 13.5) <= 2.5 else 29
 		if p.y >= 17 and p.z <= brow:
 			return false
 		return p.z >= 27)
@@ -464,7 +464,7 @@ static func _wing_helm(m: VoxelModel, s: Dictionary) -> void:
 		_fill(m, Vector3i(13, y, 35), Vector3i(14, y, 35), helm_hi)
 	# 金のひさし縁（V字アーチ＋額の蒼い宝石）
 	for x in range(5, 23):
-		var z_rim := 28 if absi(x - 13.5) <= 2.5 else 29
+		var z_rim := 28 if absf(x - 13.5) <= 2.5 else 29
 		_paint_front(m, x, z_rim, trim, helm)
 		_paint_front(m, x, z_rim + 1, helm_hi, helm)
 	if gem.a > 0.0:

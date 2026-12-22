@@ -802,9 +802,9 @@ func right_cell(c: Vector2i) -> void:
 	if selected >= 0:
 		match edit.select_kind(selected):
 			"route":
-				var pre := edit.d.duplicate(true)
+				var before := edit.d.duplicate(true)
 				if edit.route_back(selected):
-					_push_undo_snap(pre)
+					_push_undo_snap(before)
 					Sfx.play("crack")
 					_changed()
 				return
