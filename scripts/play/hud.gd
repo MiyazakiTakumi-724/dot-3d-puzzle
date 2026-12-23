@@ -49,6 +49,11 @@ var _demo_label: Label
 ## ほめ言葉（「まとめて倒した！」など）
 var _praise: Label
 var _praise_t := -1.0
+## 実績の知らせ（画面の上。何個か取れたら順に出す）。窓やメニューの上にも出るよう、別の層に置く
+var _toast: Label
+var _toast_t := -1.0
+var _toast_queue: Array = []
+const TOAST_TIME := 3.2
 ## 歩けない理由（主人公の頭の上）
 var _say: Label
 var _say_t := -1.0
@@ -127,6 +132,16 @@ func _ready() -> void:
 	_praise.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_praise.modulate = GOLD
 	_praise.visible = false
+	_toast = _label(root, Vector2(0, 146))
+	var tbox := StyleBoxFlat.new()
+	tbox.bg_color = PANEL_BG
+	tbox.border_color = Color.WHITE
+	tbox.set_border_width_all(1)
+	tbox.set_content_margin_all(3)
+	_toast.add_theme_stylebox_override("normal", tbox)
+	_toast.modulate = GOLD
+	_toast.visible = false
+	_toast.z_index = 10
 	_say = _label(root, Vector2.ZERO)
 	_say.modulate = Color(1, 0.9, 0.75)
 	_say.visible = false
@@ -432,6 +447,27 @@ func praise(text: String) -> void:
 	_praise.visible = true
 	_praise_t = 0.0
 
+## 実績が取れた知らせ。
+func achieved(title: String) -> void:
+	_toast_queue.append(title)
+
+func _step_toast(delta: float) -> void:
+	if _toast_t < 0.0:
+		if _toast_queue.is_empty():
+			return
+		_toast.text = "実績　%s" % _toast_queue.pop_front()
+		_toast.visible = true
+		_toast.reset_size()
+		_toast.position.x = roundf((320.0 - _toast.size.x) * 0.5)
+		_toast_t = 0.0
+		Sfx.play("level_up", null, -8.0)
+	_toast_t += delta
+	_toast.position.y = 146.0 + 14.0 * maxf(0.0, 1.0 - _toast_t * 5.0)
+	_toast.modulate.a = clampf((TOAST_TIME - _toast_t) * 3.0, 0.0, 1.0)
+	if _toast_t >= TOAST_TIME:
+		_toast_t = -1.0
+		_toast.visible = false
+
 ## 中央の窓：kind は "points"（ポイント）か "hint"（ヒント）。同じものをもう一度出すと閉じる。
 func toggle_info(kind: String) -> void:
 	if _info_box.visible and _info_kind == kind:
@@ -646,6 +682,7 @@ func _layout_panel() -> void:
 	_panel.position = Vector2(roundf((320.0 - sz.x) * 0.5), clampf((180.0 - sz.y) * 0.5 - 6.0, 4.0, maxf(4.0, 176.0 - sz.y)))
 
 func _process(delta: float) -> void:
+	_step_toast(delta)
 	if _panel.visible:
 		_panel_t += delta
 		_layout_panel()

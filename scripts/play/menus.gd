@@ -13,7 +13,7 @@ signal custom_edit(id: String)
 
 const GOLD := Color("ffd23f")
 const DIM := Color(0.8, 0.83, 0.9)
-const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "settings", "keys", "ending"]
+const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "achievements", "settings", "keys", "ending"]
 ## 終わりの言葉の1行が出る間（秒）
 const ENDING_STEP := 4.0
 ## 基本ルールの説明（初めてスタートを押したときと、ステージを選ぶ画面のボタンから）
@@ -31,6 +31,8 @@ var progress: Progress
 var stage_ids: Array = []
 var page := "title"
 var _root: Control
+## 後ろの箱庭を暗くする幕。はじめの画面では箱庭を見せたいので薄くする
+var _shade: ColorRect
 var _pages := {}
 var _grid: GridContainer
 ## ステージを選ぶ画面で見ている地方
@@ -96,7 +98,8 @@ func _ready() -> void:
 	_root.size = Vector2(320, 180)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
-	var shade := ColorRect.new()
+	_shade = ColorRect.new()
+	var shade := _shade
 	shade.color = Color(0.03, 0.04, 0.08, 0.45)
 	shade.size = Vector2(320, 180)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -107,6 +110,7 @@ func _ready() -> void:
 	_build_memories()
 	_build_custom()
 	_build_codex()
+	_build_achievements()
 	_build_settings()
 	_build_keys()
 	_build_ending()
@@ -149,24 +153,33 @@ func _back_button(parent: Control) -> void:
 
 # ---- はじめの画面 ----
 
+## はじめの画面のメニューの位置と幅
+const TITLE_X := 206.0
+const TITLE_W := 100.0
+
 func _build_title() -> void:
 	var p := _page("title")
-	_text(p, Vector2(0, 20), 320, "灯りの瞳　箱庭外伝", true, GOLD)
-	_title_crown = _text(p, Vector2(0, 37), 320, "", false, DIM)
+	# 左に箱庭、右に題とメニュー（2026-12-24。前は真ん中のメニューが箱庭を隠していた）
+	var logo := _text(p, Vector2(TITLE_X - 20, 14), TITLE_W + 40, "灯りの瞳", true, GOLD)
+	logo.add_theme_font_size_override("font_size", 24)
+	logo.add_theme_constant_override("outline_size", 4)
+	_text(p, Vector2(TITLE_X - 20, 39), TITLE_W + 40, "箱庭外伝", true, Color(1, 0.95, 0.8))
+	_title_crown = _text(p, Vector2(4, 4), 200, "", false, DIM)
+	_title_crown.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	# はじめて：そのまま1面へ（基本ルールはステージを選ぶ画面のボタンから）。遊んだことがあれば：つづきの面へ
-	_start_button = _button(p, "はじめる", Vector2(110, 51), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
-	_continue_button = _button(p, "つづき", Vector2(110, 51), 100, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
-	var pick := _button(p, "ステージを選ぶ", Vector2(110, 68), 100, func(): open("stages"))
-	var custom := _button(p, "カスタム", Vector2(110, 85), 100, func(): open("custom"))
-	var codex := _button(p, "図鑑", Vector2(110, 102), 100, func(): open("codex"))
-	var settings := _button(p, "設定", Vector2(110, 119), 100, func(): open("settings"))
-	var quit_btn := _button(p, "ゲームを閉じる", Vector2(110, 136), 100, func(): get_tree().quit())
+	_start_button = _button(p, "はじめる", Vector2(TITLE_X, 58), TITLE_W, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	_continue_button = _button(p, "つづき", Vector2(TITLE_X, 58), TITLE_W, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	var pick := _button(p, "ステージを選ぶ", Vector2(TITLE_X, 74), TITLE_W, func(): open("stages"))
+	var custom := _button(p, "カスタム", Vector2(TITLE_X, 90), TITLE_W, func(): open("custom"))
+	var codex := _button(p, "図鑑", Vector2(TITLE_X, 106), TITLE_W, func(): open("codex"))
+	var settings := _button(p, "設定", Vector2(TITLE_X, 122), TITLE_W, func(): open("settings"))
+	var quit_btn := _button(p, "ゲームを閉じる", Vector2(TITLE_X, 138), TITLE_W, func(): get_tree().quit())
 	_title_help = _text(p, Vector2(0, 158), 320, "", false, DIM)
 	_help_on(_start_button, "1面から遊ぶ")
 	_help_on(_continue_button, "いちばん先の面から遊ぶ")
 	_help_on(pick, "地方と面を選んで遊ぶ。星と記憶のかけらもここで見られる")
 	_help_on(custom, "自分で箱庭を作って遊ぶ")
-	_help_on(codex, "これまでに出会った敵・ギミック・地形・アイテムを見る")
+	_help_on(codex, "出会った敵・ギミック・地形・アイテムと、実績を見る")
 	_help_on(settings, "音・カメラ感度・速さ・演出・全画面・キー割り当て")
 	_help_on(quit_btn, "ゲームを終了する")
 
@@ -455,6 +468,7 @@ func _build_codex() -> void:
 	_codex_holder.position = Vector2(89, -14)  # 画面の (249, 76) あたりに描く
 	p.add_child(_codex_holder)
 	_back_button(p)
+	_button(p, "実績", Vector2(80, 162), 50, func(): open("achievements"))
 
 func _refresh_codex() -> void:
 	_clear(_codex_tabs)
@@ -582,6 +596,45 @@ static func codex_model(id: String) -> VoxelModel:
 		"ladder":
 			return PuzzleProps.ladder_item()
 	return null
+
+# ---- 実績（2026-12-24） ----
+
+var _ach_list: GridContainer
+var _ach_count: Label
+
+func _build_achievements() -> void:
+	var p := _page("achievements")
+	_text(p, Vector2(0, 6), 320, "実績", true, GOLD)
+	_ach_count = _text(p, Vector2(214, 8), 98, "", false, DIM)
+	_ach_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(8, 24)
+	scroll.size = Vector2(304, 134)
+	scroll.custom_minimum_size = Vector2(304, 134)
+	scroll.clip_contents = true
+	scroll.follow_focus = true
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(scroll)
+	_ach_list = GridContainer.new()
+	_ach_list.columns = 1
+	_ach_list.add_theme_constant_override("v_separation", 2)
+	scroll.add_child(_ach_list)
+	_button(p, "もどる（Esc）", Vector2(6, 162), 70, func(): open("codex"))
+
+func _refresh_achievements() -> void:
+	_clear(_ach_list)
+	var got := Achievements.earned(progress)
+	_ach_count.text = "%d / %d" % [got.size(), Achievements.LIST.size()]
+	for a in Achievements.LIST:
+		var on: bool = got.has(a["id"])
+		# 押しても何も起きないが、矢印とパッドで一覧を送れるようにボタンにする
+		var b := Button.new()
+		UiText.style_button(b)
+		b.custom_minimum_size = Vector2(292, 0)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text = "%s %s　%s" % ["★" if on else "☆", a["name"], a["text"]]
+		b.modulate = Color(1, 0.92, 0.6) if on else Color(0.72, 0.75, 0.82)
+		_ach_list.add_child(b)
 
 # ---- カスタム ----
 
@@ -913,6 +966,7 @@ func _apply_settings() -> void:
 func open(page_id: String) -> void:
 	page = page_id
 	visible = true
+	_shade.color.a = 0.08 if page_id == "title" else 0.55
 	for k in _pages:
 		_pages[k].visible = k == page_id
 	match page_id:
@@ -930,6 +984,8 @@ func open(page_id: String) -> void:
 			if _codex_cam != null:
 				_codex_cam.sensitivity = Progress.camera_sensitivity_scale(progress.cam_sens)
 			_refresh_codex()
+		"achievements":
+			_refresh_achievements()
 		"settings":
 			_refresh_settings()
 		"keys":
@@ -984,7 +1040,7 @@ func close() -> void:
 func back() -> bool:
 	if page == "title":
 		return false
-	open({"memories": "stages", "keys": "settings"}.get(page, "title"))
+	open({"memories": "stages", "keys": "settings", "achievements": "codex"}.get(page, "title"))
 	return true
 
 func _process(delta: float) -> void:

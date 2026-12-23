@@ -9,6 +9,8 @@ signal finished(result: int)  ## クリア・やられた・ターン切れ（�
 signal blocked(reason: String)
 ## ほめ言葉（1手で2体以上倒した。#095）
 signal praised(text: String)
+## 鉄球1つで敵を2体以上倒した（実績 COMBO。2026-12-24）
+signal combo
 
 const OFFSET := Vector2i(1, 1)  ## 地図のまわりに1マスの島の外を足す（ふちの柱が断面になるように）
 const STEP_TIME := 0.17  ## 1歩の動きの時間（秒）
@@ -1300,6 +1302,7 @@ func _burst(hit: bool) -> void:
 		_stop_t = (HIT_STOP_BOSS if boss or boss_killed or kills > 1 else HIT_STOP) * mul * speed_scale
 	if kills >= 2:
 		praised.emit("まとめて倒した！")
+		combo.emit()
 
 func _spawn_dust(c: Vector2i, h: int, levels: int, col: Color) -> void:
 	var dust := ImpactDust.new()

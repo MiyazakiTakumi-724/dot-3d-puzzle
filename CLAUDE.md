@@ -24,11 +24,11 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
   - 詰まったとき（`StuckHelp`）：2回続けて失敗・自分で4回やり直す・その面で3分で、ヒントとお手本（最短の手順を動かして見せる。`main.start_demo`）のボタン。
     ターン切れのあと続ける案は、ユーザーが「今のまま」を選んだので入れない（ターン切れは負けのまま）。
   - ポイントとヒントは画面の下の帯。1〜4面のポイントを短く。地方3〜5の全部の面にヒント。
-  - 広い面は陸にちょうど収まる大きさ（`ViewFit`）。主人公が上下の文字の下に入りそうなときだけ画面をずらす（`main._hero_nudge`）。
+  - どの面も、どの向きに回しても陸が収まる一番大きい大きさ（`ViewFit`）。ホイールで寄る。主人公が上下の文字の下に入りそうなときだけ画面をずらす（`main._hero_nudge`）。
   - 手ごたえ：当たった瞬間に止める・火花・白く光って飛んで消える・「まとめて倒した！」（`board._burst`、アクションゲームの HitSpark・DefeatFx・flash.gdshader）。
   - 星の線（右上の3行目「★★★は Nターンまで」、`Progress.star_goal`）、クリアの星は1つずつ、最短なら「最短！」。
   - 歩けないとコツンと音、はじめの3回は理由（`PuzzleState.block_reason`、`board.blocked`・`hud.say`）。
-  - メニューと窓はキーとパッドで選べる（`PuzzleHud.focusable`・`menus._focus_page`）。キーの割り当て（`KeyBinds`、設定の「キーの割り当て」、progress.json の keys）とゲームパッド（本物では確かめていない）。
+  - メニューと窓はキーとパッドで選べる（`PuzzleHud.focusable`・`menus._focus_page`）。キーの割り当て（`KeyBinds`、設定の「キーの割り当て」、settings.json の keys）とゲームパッド（本物では確かめていない）。
   - 射手の頭の上の丸は、今のターンの丸を大きく（色が分かりにくい人のため）。
 - カスタム：作る画面（`StageEditor`・`StageEdit`）・ためしてクリアしたターン数が最短・`user://custom/` に保存・一覧。
   作る画面はカメラが止まる。名前・広さ・目標は「設定」の窓、置いた物はダブルクリックで動き・つながり・向きを決める（右の欄）。右クリックで消す。
@@ -52,7 +52,10 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
   作り方は `tools/stage_gen/`（下の「ステージを作る」）。
 - 2026-12-22 の見直し（design.md 12章）：置いた物が効いていない面・四角く平らな面を作り直した。動く床は26面で初めて出る。PC のフォルダの 2026-12-10〜11 の編集も取り込んだ。川の箱が沈まない不具合（水のマスに高さがなかった）を直した。
   面を足す・変えるときは `tools/stage_gen/fast.py --review NN` で、置いた物が全部効いているかを確かめる。
-- テストはGUTで183件、すべて通る（30秒ほど）。
+- 2026-12-24：Steam に出す準備（`docs/steam-release.md`・`docs/steam-store-draft.md`、design.md 13章）。実績18個、記録と設定の分け、背景（`Backdrop`）、
+  全体を見る大きさの直し、はじめの画面、アイコン、書き出しの設定。英語対応と体験版は発売の直前まで作らない（ユーザーの決定）。
+  実績を足す・変えるときは `Achievements.LIST` と `docs/steam-release.md` の表をいっしょに直す。
+- テストはGUTで199件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -64,11 +67,13 @@ godot --headless -s tools/solve.gd -- 04    # 1面だけ。手順も出す（記
 godot --headless -s tools/solve.gd -- --dir=hidden   # 裏ステージ
 godot --headless -s tools/solve.gd -- 16 --shard-only --write --max=8000000   # かけらの手順だけ（広い面。1局面でおよそ1〜2KB使う）
 godot --headless -s tools/bgm_render.gd -- <WAV の置き場>   # BGM を WAV に（ffmpeg -c:a libvorbis -q:a 5 で audio/bgm/*.ogg に）
+./tools/store_images.sh /tmp/store          # ストアの画像を全部作り直す（模型や背景を変えたら）
+godot --headless --export-release Windows   # 書き出し（先に mkdir -p build/windows）
 ```
 
 - 画面の確認（クラウドでは `xvfb-run -a godot --path . --rendering-driver opengl3 ...`）：
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
-  （`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
+  （`--near` 寄った大きさ、`--clean` 文字と印を消す（ストアの画像用）、`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
   `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--codex=turtle`（`:20` で説明を送る）図鑑のその項目、`--embedded` エディタの中で動いているときの設定の注意、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
   `--help-ready` ヒントとお手本のボタンが出たところ、`--demo=3` お手本の3手目、`--demo-end` お手本おわりの窓、`--bump=E` 歩けない向きへ押したところ、
   `--late=20` で `--solve` の最後の1手を20フレームあとに（倒した瞬間を写す。`--frames=29` など）、`--menu=keys` キーの割り当て、
@@ -103,7 +108,8 @@ scripts/puzzle/  パズルのルール（RefCounted、描画に依存しない�
   memories.gd        瞳の記憶（地方ごとの言葉）。【提案】
   stage_edit.gd      カスタムのステージを道具で書きかえる（作る画面のルール）。custom_stages.gd は保存と一覧
   window_fit.gd      ウィンドウで遊ぶときの大きさ（画面に収まる 640×360 の整数倍）と置く所
-  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・設定（効果音・全画面・キー）。user://progress.json。星と star_goal（次の星の線）
+  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・実績（achieved）。user://progress.json。設定（効果音・全画面・キー）は user://settings.json（クラウドで共有しない）。書くときは .tmp から入れかえて .bak を残す。星と star_goal（次の星の線）
+  achievements.gd    実績の一覧と、記録から取れたかを決める所。steam_link.gd は Steam へ送る（GodotSteam とアプリの番号があるときだけ）
   codex.gd           図鑑の一覧（id → 分類・名前・説明）
 scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
   board.gd           地形（Terrain）・小物・主人公・敵・鉄球を置き、動きを見せる。入力は try_action / click
@@ -125,6 +131,7 @@ scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲ�
                  2026-11-29：stack_sprite.gd に white_flash（flash.gdshader）と hit_shake を足した。sfx.gd の play に pitch（音の高さ）を足した。
                  2026-12-10（PC）：stack_sprite.gd の Z_PER_PX を10に・浮き足場の下の奥行き、terrain.gd に cooled（冷えた岩）の面。
                  2026-12-22：atmosphere.gd の霧・溶岩・塔の明かりを上げた（暗くて段差が見えにくかった）。
+                 2026-12-24：backdrop.gd・backdrop.gdshader（パズルだけの背景。地方ごとの空・星・遠くの島・雲）。Terrain.add_background は使わない。
                  hit_spark.gd・defeat_fx.gd・flash.gdshader はアクションゲームから写した（defeat_fx は _layers の代わりに copy_layers を使う）。
 tests/           GUTのテスト
 addons/gut/      GUT 9.5.0（アクションゲームと同じく gut_loader.gd の1行を直して 4.7 で動かしている）

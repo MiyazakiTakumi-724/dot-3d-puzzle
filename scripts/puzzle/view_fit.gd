@@ -3,10 +3,15 @@ extends RefCounted
 ## 広い面を、陸（島の外でないマス）にちょうど収まる大きさで見せる（2026-11-29、桜井さんの原則 #145 大事なものをより大きく）。
 ## 前は 8×8 より広いと正方形全体を半分の大きさで見ていたので、島の外が多い面では陸と敵がとても小さかった。
 
-## 1倍で収まる陸の辺のマスの数（7×7 までは1倍。前の「近く」と同じ）
-const FIT_CELLS := 7.0
-## これより小さくはしない（15×15 まで全体が収まる倍率）
+## 陸を収める所の大きさ（320×180 の画面で、上の文字と下のボタンを除いた所）
+const AREA := Vector2(300, 134)
 const MIN_ZOOM := 0.42
+## 小さい面は1倍より大きく見せる（2026-12-24）。大きすぎるとドットが粗く見えるので、ここまで
+const MAX_ZOOM := 1.35
+## 一番上のマスに立つ物（主人公・木）の頭のぶん
+const HEAD := 14.0
+## はじめのカメラの向き。左右のボタンで90°ずつ回しても収まるようにする
+const START_ANGLE := -PI / 8
 
 ## 陸のマスを囲む四角（マスの座標）。陸がなければ正方形全体。
 static func land_rect(s: StageData) -> Rect2i:
@@ -21,16 +26,33 @@ static func land_rect(s: StageData) -> Rect2i:
 		return Rect2i(Vector2i.ZERO, s.size)
 	return Rect2i(lo, hi - lo + Vector2i.ONE)
 
-## 高さの差1段で、辺が何マスぶん長く見えるか（高い所は画面の上へ伸びる）
-const HEIGHT_CELLS := 0.25
+## カメラが angle のとき、陸が画面で占める四角（1倍のときの px。陸の真ん中の高さ0の点が原点、上がマイナス）。
+static func screen_rect(s: StageData, angle: float) -> Rect2:
+	var land := land_rect(s)
+	var mid := Vector2(land.position) + Vector2(land.size) * 0.5
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for y in range(land.position.y, land.end.y):
+		for x in range(land.position.x, land.end.x):
+			var h := s.base_height(Vector2i(x, y))
+			if h < 0:
+				continue
+			for c in [Vector2(x, y), Vector2(x + 1, y), Vector2(x, y + 1), Vector2(x + 1, y + 1)]:
+				var p: Vector2 = ((c - mid) * 16.0).rotated(-angle) - Vector2(0, h * 8.0)
+				lo = lo.min(p)
+				hi = hi.max(p)
+	if lo.x == INF:
+		return Rect2(-8, -8, 16, 16)
+	lo.y -= HEAD
+	return Rect2(lo, hi - lo)
 
-## その大きさの陸がちょうど収まる倍率（長い方の辺と、高さの差で決める）。
-static func zoom_for(cells: Vector2i, levels := 0) -> float:
-	return clampf(FIT_CELLS / (float(maxi(cells.x, cells.y)) + HEIGHT_CELLS * levels), MIN_ZOOM, 1.0)
-
-## 「全体」で見るときの倍率。
+## 「全体」で見るときの倍率：はじめの向きと、そこから90°ずつ回した向きの、どれでも収まる大きさ。
 static func far_zoom(s: StageData) -> float:
-	return zoom_for(land_rect(s).size, height_range(s))
+	var z := MAX_ZOOM
+	for k in 4:
+		var r := screen_rect(s, START_ANGLE + k * PI / 2.0)
+		z = minf(z, minf(AREA.x / r.size.x, AREA.y / r.size.y))
+	return clampf(z, MIN_ZOOM, MAX_ZOOM)
 
 static func _heights(s: StageData) -> Vector2i:
 	var lo := 999

@@ -1,6 +1,7 @@
 class_name Progress
 extends RefCounted
 ## クリアの記録（ステージの id → 一番少ないターン数）。user://progress.json に保存する。
+## 設定（音・全画面・キーなど、その PC だけのもの）は settings.json に分ける。クラウドセーブで運ぶのは progress.json と custom/ だけ（2026-12-24）。
 ## 目標ターン数以内にクリアすると次のステージが開く（docs/design.md 1章）。
 
 const PATH := "user://progress.json"
@@ -30,38 +31,75 @@ var shards := {}
 ## キーの割り当て（2026-11-29、#195）
 var keys := KeyBinds.new()
 
+## 取れた実績（Achievements の id -> true）。知らせを1回だけにするため
+var achieved := {}
+
+## 設定のファイル（progress.json なら同じ所の settings.json）。
+static func settings_path(path := PATH) -> String:
+	if path == PATH:
+		return "user://settings.json"
+	return path.get_basename() + "_settings.json"
+
+## JSON のファイルを読む。ないか、壊れていれば {}。
+static func _read(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or not (json.data is Dictionary):
+		return {}
+	return json.data
+
+## 書いている途中で止まっても記録が消えないように、別のファイルに書いてから入れかえる。1つ前は .bak に残す。
+static func _write(path: String, d: Dictionary) -> void:
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(d, "  "))
+	var ok := f.get_error() == OK
+	f.close()
+	if not ok:
+		return
+	if not _read(path).is_empty():
+		DirAccess.rename_absolute(path, path + ".bak")
+	DirAccess.rename_absolute(path + ".tmp", path)
+
 func load_file(path := PATH) -> void:
 	best = {}
 	seen = {}
 	flags = {}
 	shards = {}
-	if not FileAccess.file_exists(path):
-		return
-	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if typeof(d) == TYPE_DICTIONARY:
-		for k in d.get("best", {}):
-			best[k] = int(d["best"][k])
-		for k in d.get("seen", []):
-			seen[k] = true
-		sfx = clampi(int(d.get("sfx", 2)), 0, 3)
-		bgm = clampi(int(d.get("bgm", 2)), 0, 3)
-		fullscreen = bool(d.get("fullscreen", true))
-		anim_speed = clampi(int(d.get("anim_speed", 0)), 0, 1)
-		gfx_quality = clampi(int(d.get("gfx_quality", 1)), 0, 1)
-		cam_sens = clampi(int(d.get("cam_sens", 1)), 0, 3)
-		for k in d.get("flags", []):
-			flags[k] = true
-		for k in d.get("shards", []):
-			shards[k] = true
-		var kd = d.get("keys", {})
-		if kd is Dictionary:
-			keys.load_dict(kd)
+	achieved = {}
+	var d := _read(path)
+	if d.is_empty():
+		d = _read(path + ".bak")
+	for k in d.get("best", {}):
+		best[k] = int(d["best"][k])
+	for k in d.get("seen", []):
+		seen[k] = true
+	for k in d.get("flags", []):
+		flags[k] = true
+	for k in d.get("shards", []):
+		shards[k] = true
+	for k in d.get("achieved", []):
+		achieved[k] = true
+	# 2026-12-24 より前の記録は、設定も同じファイルに入っている
+	var c := _read(settings_path(path))
+	if c.is_empty():
+		c = d
+	sfx = clampi(int(c.get("sfx", 2)), 0, 3)
+	bgm = clampi(int(c.get("bgm", 2)), 0, 3)
+	fullscreen = bool(c.get("fullscreen", true))
+	anim_speed = clampi(int(c.get("anim_speed", 0)), 0, 1)
+	gfx_quality = clampi(int(c.get("gfx_quality", 1)), 0, 1)
+	cam_sens = clampi(int(c.get("cam_sens", 1)), 0, 3)
+	var kd = c.get("keys", {})
+	if kd is Dictionary:
+		keys.load_dict(kd)
 
 func save_file(path := PATH) -> void:
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify({"best": best, "seen": seen.keys(), "sfx": sfx, "bgm": bgm, "fullscreen": fullscreen,
-			"anim_speed": anim_speed, "gfx_quality": gfx_quality, "cam_sens": cam_sens, "flags": flags.keys(), "shards": shards.keys(), "keys": keys.to_dict()}, "  "))
+	_write(path, {"best": best, "seen": seen.keys(), "flags": flags.keys(), "shards": shards.keys(), "achieved": achieved.keys()})
+	_write(settings_path(path), {"sfx": sfx, "bgm": bgm, "fullscreen": fullscreen, "anim_speed": anim_speed,
+		"gfx_quality": gfx_quality, "cam_sens": cam_sens, "keys": keys.to_dict()})
 
 ## ステージに出てくるもののうち、まだ図鑑にないもの。
 func new_kinds(kinds: Array) -> Array:
