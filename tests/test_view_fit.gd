@@ -11,15 +11,6 @@ func test_land_rect_skips_the_outside():
 	var s := _stage(["......", ".00...", ".000..", "......"])
 	assert_eq(ViewFit.land_rect(s), Rect2i(1, 1, 3, 2))
 
-## 6×6・7×7 は今と同じ1倍。12×12 の正方形いっぱいの陸は今と同じ半分ほど
-func test_zoom_by_land_size():
-	assert_eq(ViewFit.zoom_for(Vector2i(6, 6)), 1.0)
-	assert_eq(ViewFit.zoom_for(Vector2i(7, 7)), 1.0)
-	assert_almost_eq(ViewFit.zoom_for(Vector2i(12, 12)), 0.58, 0.02)
-	assert_almost_eq(ViewFit.zoom_for(Vector2i(15, 15)), 0.467, 0.02)
-	assert_almost_eq(ViewFit.zoom_for(Vector2i(18, 18)), 0.42, 0.001, "これより小さくはしない")
-	assert_almost_eq(ViewFit.zoom_for(Vector2i(9, 5)), 0.78, 0.02, "長い方の辺で決める")
-
 ## 11×11 でも陸が小さければ大きく見る
 func test_small_land_in_big_square():
 	var rows: Array = []
@@ -27,12 +18,31 @@ func test_small_land_in_big_square():
 		rows.append("...00000..." if y >= 3 and y < 9 else "...........")
 	var s := _stage(rows)
 	assert_eq(ViewFit.land_rect(s).size, Vector2i(5, 6))
-	assert_almost_eq(ViewFit.far_zoom(s), ViewFit.zoom_for(Vector2i(5, 6)), 0.001)
+	assert_gt(ViewFit.far_zoom(s), 0.95, "陸が小さければ、正方形が広くても大きく見せる")
 
-## 高い所がある陸は、そのぶん少し小さく（画面の上へはみ出さないように）
-func test_height_makes_it_a_bit_smaller():
-	assert_eq(ViewFit.zoom_for(Vector2i(6, 6), 3), 1.0, "1面（6×6、高さ0〜3）は1倍のまま")
-	assert_almost_eq(ViewFit.zoom_for(Vector2i(7, 8), 3), 0.8, 0.01)
+func test_height_range():
 	var s := _stage(["0123", "0000"])
 	assert_eq(ViewFit.height_range(s), 3)
 	assert_almost_eq(ViewFit.mid_height(s), 1.5, 0.001)
+
+# ---- 2026-12-24 箱庭を画面いっぱいに見せる（回した形で測る） ----
+
+## どの面も、はじめの向きと、そこから90°ずつ回した向きで、上下の文字のあいだに陸が収まる
+func test_every_stage_fits_between_the_texts():
+	for id in Regions.all_ids():
+		var s := StageData.load_file("res://stages/%s.json" % id)
+		var z := ViewFit.far_zoom(s)
+		assert_between(z, ViewFit.MIN_ZOOM, ViewFit.MAX_ZOOM, id)
+		if z <= ViewFit.MIN_ZOOM:
+			continue
+		for k in 4:
+			var r := ViewFit.screen_rect(s, -PI / 8 + k * PI / 2)
+			assert_lte(r.size.x * z, ViewFit.AREA.x + 0.01, id)
+			assert_lte(r.size.y * z, ViewFit.AREA.y + 0.01, id)
+
+func test_screen_rect_of_one_cell():
+	var s := _stage(["0"])
+	var r := ViewFit.screen_rect(s, 0.0)
+	assert_almost_eq(r.size.x, 16.0, 0.01)
+	assert_almost_eq(r.size.y, 16.0 + ViewFit.HEAD, 0.01)
+	assert_almost_eq(r.get_center().x, 0.0, 0.01, "陸の真ん中から測る")

@@ -15,6 +15,11 @@ run/main_scene="res://scenes/main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HakoniwaPuzzle"
 config/features=PackedStringArray("4.7")
+config/version="0.9.0"
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
+boot_splash/bg_color=Color(0.043, 0.051, 0.086, 1)
+boot_splash/show_image=false
 
 [debug]
 
@@ -41,3 +46,7 @@ theme/custom_font="res://fonts/PixelMplus10-Regular.ttf"
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
+
+[steam]
+
+initialization/app_id=0

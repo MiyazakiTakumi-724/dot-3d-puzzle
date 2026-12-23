@@ -47,23 +47,31 @@ var _free_pan := Vector2.ZERO
 var _cam_tween: Tween
 var _cam_target := 0.0
 var _last_occ_tex: Texture2D
-
-## 陸が1倍で収まらないステージは、はじめは全体を見る（2026-11-29：正方形の大きさでなく陸の大きさで。ViewFit）。
-static func near_default(s: StageData) -> bool:
-	return ViewFit.far_zoom(s) >= 0.999
+var backdrop: Backdrop
+## Steam（入っていて動いているときだけ。SteamLink）
+var steam := SteamLink.new()
+## 今の面の「全体」の倍率（ViewFit.far_zoom。面を読んだときに1回だけ計算する）
+var _fit := 1.0
+## はじめの画面の後ろで回す面（つづきの面がある地方の1つ）。メニューを右に寄せて、箱庭を左に見せる
+const TITLE_STAGES := ["12", "19", "24", "35", "48"]
+const TITLE_SHIFT := 62.0
 
 ## 全体を見るとき、箱庭を下へずらす量（画面の上は文字が2行、下は1行なので）
 const HUD_SHIFT := 7.0
 
-## 「全体」の倍率：陸にちょうど収まる大きさ。作る画面は正方形全体を半分で。
+## 「全体」の倍率：陸にちょうど収まる大きさ（ViewFit）。作る画面は正方形全体を半分で。
 func _far_zoom() -> float:
-	return minf(0.5, ViewFit.far_zoom(board.stage)) if mode == "edit" else ViewFit.far_zoom(board.stage)
+	return minf(0.5, _fit) if mode == "edit" else _fit
+
+## 「近く」の倍率。全体がもう大きく見えている面では、もっと寄る。
+func _near_zoom() -> float:
+	return 1.0 if _far_zoom() < 0.8 else 1.5
 
 func set_zoom(near: bool, silent := false) -> void:
 	if near == zoomed_in:
 		return
 	zoomed_in = near
-	var z := 1.0 if near else _far_zoom()
+	var z := _near_zoom() if near else _far_zoom()
 	board.scale = Vector2.ONE * z
 	board.position = StackCamera.SCREEN_CENTER * (1.0 - z)
 	StackSprite.view_extent = 1.0 / z
@@ -79,7 +87,9 @@ func _ready() -> void:
 	camera = StackCamera.new()
 	camera.key_turn = false  # パズルではカメラは右ドラッグだけで回す
 	add_child(camera)
-	Terrain.add_background(self)
+	backdrop = Backdrop.new()
+	backdrop.camera = camera
+	add_child(backdrop)
 	atmo = Atmosphere.new()
 	add_child(atmo)
 	atmo.setup(camera)
@@ -100,10 +110,13 @@ func _ready() -> void:
 	hud.cam_left_pressed.connect(func(): _turn_camera(1.0))
 	hud.cam_right_pressed.connect(func(): _turn_camera(-1.0))
 	board.blocked.connect(func(why: String): hud.say(why, board.hero_hud_pos()))
+	board.combo.connect(func(): progress.flags["combo"] = true)
 	board.praised.connect(func(t: String): hud.praise(t); Sfx.play("skill"))
 	stage_ids = Regions.all_ids()
 	if not _screenshot_mode():
 		progress.load_file()
+		steam.start(SteamLink.singleton(), SteamLink.app_id())
+		_check_achievements(true)
 	progress.keys.apply()
 	menus = PuzzleMenus.new()
 	menus.progress = progress
@@ -200,6 +213,7 @@ func _load_stage(i: int, show_points := false) -> void:
 	_cam_target = 0.0
 	camera.focus = board.center()
 	camera.focus_height = 8.0
+	_fit = ViewFit.far_zoom(s)
 	var id: String = stage_ids[i]
 	var shard_status := ""
 	if s.kinds().has("shard") and not Regions.is_hidden(id):
@@ -216,6 +230,7 @@ func _sync_atmo() -> void:
 		return
 	var t := board.stage.theme if board.stage.theme in Atmosphere.THEMES else "grass"
 	atmo.set_theme(t)
+	backdrop.set_theme(t)
 	var tex := board.occluder_texture()
 	_last_occ_tex = tex
 	if tex != null:
@@ -251,8 +266,8 @@ func start_stage(i: int) -> void:
 	_cam_target = camera.angle
 	menus.close()
 	hud.visible = true
-	zoomed_in = not near_default(board.stage)
-	set_zoom(near_default(board.stage), true)
+	zoomed_in = true
+	set_zoom(false, true)
 	_music(Bgm.track_for(id, board.stage))
 	Sfx.play("ui_open")
 
@@ -260,9 +275,11 @@ func start_stage(i: int) -> void:
 func show_menu(page := "title") -> void:
 	mode = ""
 	editor.visible = false
-	zoomed_in = false
-	set_zoom(true, true)
-	_load_stage(0 if page == "title" else current)
+	var last := current
+	_load_stage(_title_stage() if page == "title" else current)
+	current = last
+	zoomed_in = true
+	set_zoom(false, true)
 	board.demo = true
 	board.spin = true
 	board.marks = []
@@ -272,6 +289,17 @@ func show_menu(page := "title") -> void:
 	menus.open(page)
 	_sync_atmo()
 	_music("ending" if page == "ending" else "title")
+
+func _title_stage() -> int:
+	return stage_ids.find(TITLE_STAGES[maxi(0, Regions.region_of(Regions.continue_id(progress)))])
+
+## 新しく取れた実績を記録に入れ、Steam へ送る。Steam につながっていなければ、画面の上に知らせを出す（Steam は自分で出す）。
+func _check_achievements(quiet := false) -> void:
+	var fresh := Achievements.update(progress)
+	steam.send(progress.achieved.keys())
+	if not quiet and not steam.active():
+		for id in fresh:
+			hud.achieved(Achievements.find(id)["name"])
 
 func _on_changed() -> void:
 	hud.update_state(board.state)
@@ -298,6 +326,10 @@ func _on_finished(result: int) -> void:
 		help.reset()
 		if mode == "test":
 			editor.on_cleared(st.turn, board.move_log)
+			progress.flags["made"] = true
+			_check_achievements()
+			if not _screenshot_mode():
+				progress.save_file()
 			var note := "作った人の最短として記録した"
 			var solved := PuzzleSolver.solve(editor.edit.stage(), 50000)
 			if solved["turns"] > 0 and solved["turns"] < st.turn:
@@ -307,6 +339,7 @@ func _on_finished(result: int) -> void:
 			return
 		if mode == "custom":
 			var rec := progress.record("custom/" + custom_id, st.turn)
+			_check_achievements()
 			if not _screenshot_mode():
 				progress.save_file()
 			hud.show_clear(st.turn, st.stage, Progress.stars(st.turn, st.stage.best, st.stage.par), rec, false)
@@ -318,6 +351,7 @@ func _on_finished(result: int) -> void:
 			progress.shards[id] = true
 			var r := Regions.region_of(id)
 			memory = "― 記憶のかけら ―\n" + Memories.scene(r, Regions.shard_count(progress, r))
+		_check_achievements()
 		if not _screenshot_mode():
 			progress.save_file()
 		var stars := Progress.stars(st.turn, st.stage.best, st.stage.par)
@@ -423,6 +457,7 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	help.reset()
 	progress.mark_seen(s.kinds())
 	board.setup(camera, s)
+	_fit = ViewFit.far_zoom(s)
 	board.demo = false
 	board.marks = []
 	camera.angle = -PI / 8
@@ -433,8 +468,8 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	hud.update_state(board.state)
 	menus.close()
 	hud.visible = true
-	zoomed_in = not near_default(s)
-	set_zoom(near_default(s), true)
+	zoomed_in = true
+	set_zoom(false, true)
 	_sync_atmo()
 	Sfx.play("ui_open")
 
@@ -707,24 +742,30 @@ func _process(delta: float) -> void:
 		help.tick(delta)
 		if help.ready() and not was:
 			hud.set_hint_ready(true, _has_demo())
-	# 広いステージは主人公の方へ少し寄せる（陸が6×6なら全体が見える）。見る所は陸の真ん中（作る画面は正方形の真ん中）
-	var c := board.center() if mode == "edit" else board.land_center()
-	var land := ViewFit.land_rect(board.stage).size
-	var k := clampf((maxi(land.x, land.y) - 6) / 5.0, 0.0, 0.8)
-	var target := c.lerp(PuzzleBoard.world(board.state.hero), k)
-	if board.demo or not zoomed_in:
-		target = c
-		k = 0.0
+	# 全体を見るとき：陸が画面で占める四角の真ん中を、上下の文字のあいだの真ん中に。近くで見るとき：主人公の方へ寄せる
+	var target := board.center() if mode == "edit" else board.land_center()
+	var th := 6.0
+	if mode == "edit":
+		pass
+	elif zoomed_in and not board.demo:
+		var land := ViewFit.land_rect(board.stage).size
+		var k := clampf((maxf(land.x, land.y) * board.scale.x - 6.0) / 5.0, 0.3, 0.8)
+		target = target.lerp(PuzzleBoard.world(board.state.hero), k)
+		th = float(board.state.hero_z()) * StackSprite.LEVEL_PX * k - 2.0 + HUD_SHIFT
+	else:
+		var mid := ViewFit.screen_rect(board.stage, camera.angle).get_center()
+		var shift := Vector2(mid.x, 0.0)
+		if menus.visible and menus.page == "title":
+			shift.x += TITLE_SHIFT / board.scale.x
+		target += shift.rotated(camera.angle)
+		th = -mid.y + HUD_SHIFT / board.scale.x
 	target += _free_pan
-	camera.focus = camera.focus.lerp(target, minf(1.0, delta * 4.0))
-	# 上の文字（3行）は下の文字（1行）より厚いので、少し下に寄せる
-	var th := float(board.state.hero_z()) * StackSprite.LEVEL_PX * k - 2.0 + HUD_SHIFT
-	if not zoomed_in and not board.demo:
-		# 全体を見るとき：陸の高さの真ん中を、上下の文字のあいだの真ん中に（高い所が上の文字に隠れないように）
-		th = ViewFit.mid_height(board.stage) * StackSprite.LEVEL_PX + HUD_SHIFT / board.scale.x
+	# はじめの画面では回り続けるので、遅れてついていかせず、すぐに合わせる
+	var follow := 1.0 if board.demo and mode != "edit" else minf(1.0, delta * 4.0)
+	camera.focus = camera.focus.lerp(target, follow)
 	if mode != "edit" and not _free_look:
 		th += _hero_nudge(target, th)
-	camera.focus_height = lerpf(camera.focus_height, th, minf(1.0, delta * 4.0))
+	camera.focus_height = lerpf(camera.focus_height, th, follow)
 	if atmo:
 		var cur_tex := board.occluder_texture()
 		if cur_tex != null and cur_tex != _last_occ_tex:
@@ -887,6 +928,13 @@ func _apply_args() -> void:
 			board.selected[int(a.trim_prefix("--select="))] = true
 		elif a == "--far":
 			set_zoom(false)
+		elif a == "--near":
+			set_zoom(true)
+		elif a == "--clean":
+			# 文字を消して箱庭だけを写す（ストアの画像の素材）
+			hud.visible = false
+			menus.visible = false
+			board._overlay.visible = false
 		elif a == "--routes":
 			board.show_all = true
 		elif a == "--points":

@@ -98,3 +98,62 @@ func test_gfx_quality_is_saved_and_clamped():
 	q.load_file("user://test_progress_gfx.json")
 	assert_eq(q.gfx_quality, 0)
 	DirAccess.remove_absolute("user://test_progress_gfx.json")
+
+# ---- 2026-12-24 Steam に出す準備：クラウドセーブに向いた保存 ----
+
+const T := "user://test_save.json"
+
+func _clean() -> void:
+	for f in [T, T + ".bak", T + ".tmp", Progress.settings_path(T)]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+
+## 設定（全画面・キーなど、その PC だけのもの）は別のファイルにして、クラウドで他の PC へ運ばない
+func test_settings_go_to_another_file():
+	_clean()
+	var p := Progress.new()
+	p.record("02", 7)
+	p.achieved["FIRST_CLEAR"] = true
+	p.fullscreen = false
+	p.bgm = 0
+	p.save_file(T)
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(T))
+	assert_false(d.has("fullscreen"))
+	assert_false(d.has("keys"))
+	var q := Progress.new()
+	q.load_file(T)
+	assert_eq(q.best, {"02": 7})
+	assert_true(q.achieved.has("FIRST_CLEAR"))
+	assert_false(q.fullscreen)
+	assert_eq(q.bgm, 0)
+	_clean()
+
+## 前の版の記録（1つのファイルに全部）も、そのまま読める
+func test_old_single_file_is_read():
+	_clean()
+	var f := FileAccess.open(T, FileAccess.WRITE)
+	f.store_string('{"best": {"01": 13}, "fullscreen": false, "sfx": 1, "shards": ["01"]}')
+	f.close()
+	var p := Progress.new()
+	p.load_file(T)
+	assert_eq(p.best, {"01": 13})
+	assert_false(p.fullscreen)
+	assert_eq(p.sfx, 1)
+	assert_true(p.shards.has("01"))
+	_clean()
+
+## 書いている途中で止まってファイルが壊れても、1つ前の記録から戻せる
+func test_broken_file_falls_back_to_the_backup():
+	_clean()
+	var p := Progress.new()
+	p.record("01", 13)
+	p.save_file(T)
+	p.record("02", 17)
+	p.save_file(T)
+	var f := FileAccess.open(T, FileAccess.WRITE)
+	f.store_string('{"best": {"01"')
+	f.close()
+	var q := Progress.new()
+	q.load_file(T)
+	assert_eq(q.best, {"01": 13})
+	_clean()

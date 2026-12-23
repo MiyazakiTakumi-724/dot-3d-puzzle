@@ -124,6 +124,10 @@ static func _par_info(id: String) -> Array:
 		_stage_par_cache[id] = [s.best, s.par] if s != null else [0, 0]
 	return _stage_par_cache[id]
 
+## その面の最短の手数。
+static func best_turns(id: String) -> int:
+	return _par_info(id)[0]
+
 static func total_stars(progress: Progress) -> int:
 	var n := 0
 	for id in main_ids():
