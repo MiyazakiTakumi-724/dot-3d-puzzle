@@ -5,7 +5,7 @@ shader_type canvas_item;
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
-	vec4 c = texture(TEXTURE, UV) * COLOR;
+	vec4 c = COLOR;  // Godot 4 の COLOR には、もう絵の色がかかっている（もう一度かけると、当たったあとずっと暗いままになる）
 	if (c.a > 0.6) {
 		c.rgb = mix(c.rgb, vec3(1.0), flash);
 	}

@@ -29,10 +29,6 @@ static func model_for(id: String) -> VoxelModel:
 			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
 	return PuzzleMenus.codex_model(id)
 
-## 模型を大きく描くもの（敵は遊ぶ画面でも大きく描く）
-static func _scale_for(id: String) -> float:
-	return PuzzleBoard.model_scale(id)
-
 ## ids のアイコンをまとめて作る（数フレームかかる）。できたら done を呼ぶ。
 static func make(host: Node, ids: Array, done: Callable) -> void:
 	var todo: Array = []
@@ -52,7 +48,7 @@ static func make(host: Node, ids: Array, done: Callable) -> void:
 		var m := model_for(id)
 		if m == null:
 			continue
-		views[id] = _view(host, m, _scale_for(id))
+		views[id] = _view(host, m)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	for id in views:
@@ -63,7 +59,7 @@ static func make(host: Node, ids: Array, done: Callable) -> void:
 	done.call()
 
 ## 模型を1つ写す小さな画面。
-static func _view(host: Node, m: VoxelModel, scale: float) -> SubViewport:
+static func _view(host: Node, m: VoxelModel) -> SubViewport:
 	var vp := SubViewport.new()
 	vp.size = Vector2i(72, 72)
 	vp.transparent_bg = true
@@ -82,7 +78,7 @@ static func _view(host: Node, m: VoxelModel, scale: float) -> SubViewport:
 	vp.add_child(holder)
 	var s := StackSprite.new()
 	s.camera = cam
-	s.voxel_scale = scale
+	s.voxel_scale = 0.5
 	s.set_model(m)
 	s.outline_color = PuzzleBoard.OUTLINE
 	s.always_redraw = true

@@ -535,7 +535,6 @@ func _show_entry(id: String) -> void:
 	if model == null:
 		return
 	s.set_model(model)
-	s.voxel_scale = PuzzleBoard.model_scale(id)
 	s.outline_color = PuzzleBoard.OUTLINE
 	s.always_redraw = true
 	s.world_pos = Vector2.ZERO

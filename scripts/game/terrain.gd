@@ -373,6 +373,15 @@ static func _house_shape(deco: Dictionary, cell: Vector2i) -> String:
 		ew |= 1
 	if deco.get(cell + Vector2i.RIGHT, "") != "house":
 		ew |= 2
+	if ew == 0:  # 真ん中の列だけが戸（HomeArea の door と同じ）。ほかは窓（4）
+		var left := 1
+		while deco.get(cell + Vector2i(-left - 1, 0), "") == "house":
+			left += 1
+		var right := 1
+		while deco.get(cell + Vector2i(right + 1, 0), "") == "house":
+			right += 1
+		if left != (left + right + 1) / 2:
+			ew = 4
 	var dn := 0
 	while deco.get(cell + Vector2i(0, -dn - 1), "") == "house":
 		dn += 1
@@ -769,33 +778,33 @@ static func bridge_model(h: int, depth: int, across_ns: bool) -> VoxelModel:
 					post.set_pixel(xx, yy, Color("5b3a22"))
 	return VoxelModel.from_images(images)
 
-## 岩：灰色の塊で、上は白っぽい。並べると岩山になるように、マスいっぱいの形にする（角は少し丸める）。
-## 8×8 の塊ごとに高さを変えてごつごつさせ、側面は横の地層と、塊の境の割れ目で描く。
+## 岩：面取りした大小の岩を寄せた岩山。並べるとつながるように、真ん中の大きい岩はマスより少し大きい。
+## v で形と高さを変える。根元に苔、ひびの筋。
 static func rock_model(v: int) -> VoxelModel:
-	var m := VoxelModel.new()
-	var top_h: int = [22, 26, 30][v]
-	m.size = Vector3i(TEX, TEX, top_h + 4)
-	for yy in TEX:
-		for xx in TEX:
-			if (xx <= 1 or xx >= TEX - 2) and (yy <= 1 or yy >= TEX - 2):
-				continue
-			var bx := xx / 8
-			var by := yy / 8
-			var bump := (bx * 7 + by * 13 + v * 5) % 4
-			var hh: int = top_h + bump
-			var shift := _hash3(bx, by, v, 4)
-			for z in hh:
-				var c := Color("8d8f94") if ((z + shift) / 4) % 2 == 0 else Color("858790")
-				if z == hh - 1:
-					c = Color("e4e7ea") if bump == 3 else Color("b9bdc3")
-				elif z == hh - 2:
-					c = Color("a4a8ae")
-				elif (xx % 8 == 0 or yy % 8 == 0) and _hash3(bx, by, z / 3, 3) == 0:
-					c = Color("6a6c73")  # 塊の境の割れ目
-				if z < 3 and _hash3(xx / 2, yy / 2, z, 3) == 0:
-					c = Color("5f8f45")  # 根元の苔
-				m.set_voxel(Vector3i(xx, yy, z), c)
-	return VoxelShade.apply(m)
+	var top_h: int = [16, 18, 21][v]  # パズルでは低い岩に（1つだけ立つので、高いと卵に見え、後ろの旗も隠れる。2026-12-24）
+	var n := TEX + 6
+	var g := VoxelGrid.new(Vector3i(n, n, top_h + 2))
+	var c := Vector3(n / 2.0 - 0.5, n / 2.0 - 0.5, 0)
+	var stone := Color("90949c")
+	# 大きな角ばったかたまりを3つ、高さと向きを変えて寄せる（1つの玉だと卵に見える）
+	var turn := v * 2.1 + 0.5
+	for i in 3:
+		var a := turn + i * TAU / 3.0
+		var tall: float = [0.92, 0.66, 0.48][i]
+		var at := Vector2.from_angle(a) * (5.5 + i * 1.5)
+		g.box(c + Vector3(at.x, at.y, top_h * tall * 0.5 - 1.0), Vector3(9.5 - i * 0.6, 8.0 + i, top_h * tall * 0.5), stone.lightened([0.08, 0.0, 0.04][i]),
+			Basis(Vector3(0, 0, 1), a * 1.7 + i) * Basis(Vector3(1, 0, 0), [0.10, -0.12, 0.09][i]), 3.0)
+	for i in 6:  # まわりの岩（低い）
+		var a := turn + 0.5 + i * TAU / 6.0
+		var r := 5.6 + (i * 7 + v * 3) % 4
+		g.rock(c + Vector3(cos(a) * 13.0, sin(a) * 13.0, 1.0 + (i % 3)), Vector3(r, r, 3.0 + (i % 2) * 1.6), stone.lightened(0.05 * (i % 3)).darkened(0.06), v * 7 + i)
+	var side := Vector2.from_angle(turn + TAU / 3.0) * 7.0
+	g.speckle(stone, stone.darkened(0.12), 9, 2, v)
+	for i in 5:  # 根元と段の上の苔
+		var a := turn + 0.9 + i * TAU / 5.0
+		g.paint(c + Vector3(cos(a) * 16.0, sin(a) * 16.0, 0), Vector3(5.0, 5.0, 3.2), Color("5f8f45"))
+	g.paint(c + Vector3(side.x, side.y, top_h * 0.66), Vector3(5.0, 4.0, 2.0), Color("6f9a4e"))
+	return g.model()
 
 ## 葉の影：面の向き n と光から4段階。明るい所と暗い所に、ときどき1つだけ違う色を混ぜて葉の細かさを出す。
 static func _leaf_shade(c: Color, n: Vector3, speck: int) -> Color:
@@ -851,18 +860,25 @@ static func _trunk(m: VoxelModel, center: Vector2, r: float, z1: int, bark: Colo
 				var c := bark if (xx + z * 3) % 7 != 0 else bark.darkened(0.18)  # 木の皮のすじ
 				m.set_voxel(Vector3i(xx, yy, z), VoxelShade.band(c, Vector3(d.x, d.y, 0.0), VoxelShade.LIGHT_DIR.normalized()))
 
-## 丸い木：マスより少し大きい、こんもりした葉。葉のかたまりごとに光が当たる。v で色と形を少し変える。
+## 丸い木：マスより少し大きい、こんもりした葉。大きなかたまりのまわりに小さなかたまりを重ね、すき間が暗く落ちる。
+## v で色・高さ・かたまりの付き方を変える。根もとは地面に広がる。
 static func tree_model(v: int) -> VoxelModel:
 	var m := VoxelModel.new()
-	m.size = Vector3i(40, 40, 30)
-	_trunk(m, Vector2(10, 10), 2.2, 12, Color("7a4a2a"))
-	var leaf: Color = [Color("3f9a3a"), Color("4aa843"), Color("379140")][v]
-	var c := Vector3(10, 10, 17)
-	var clumps := [[c, 7.2 - v * 0.3], [c + Vector3(0, 0, 6), 5.0]]
-	for i in 6:
-		var a := TAU * i / 6.0 + v * 0.7
-		var off := Vector2.from_angle(a) * (4.6 - v * 0.2)
-		clumps.append([c + Vector3(off.x, off.y, -1.0 + (i % 3) * 1.5), 4.4])
+	m.size = Vector3i(40, 40, 34)
+	var bark := Color("7a4a2a")
+	_trunk(m, Vector2(10, 10), 2.0, 13, bark)
+	for i in 4:  # 根
+		var a := TAU * i / 4.0 + 0.5 + v
+		VoxelDraw.rod(m, Vector3(20, 20, 3), Vector3(20 + cos(a) * 7.5, 20 + sin(a) * 7.5, 0), bark.darkened(0.12), 2)
+	var leaf: Color = [Color("3f9a3a"), Color("56ab40"), Color("2f8a4a")][v]
+	var c := Vector3(10, 10, 17.0 + [0.5, -0.5, 1.5][v])
+	var clumps := [[c, 6.6], [c + Vector3(0.6, -0.8, 6.6), 4.4 + v * 0.2]]
+	for i in 7:  # 下の輪
+		var off := Vector2.from_angle(TAU * i / 7.0 + v * 0.7) * 5.6
+		clumps.append([c + Vector3(off.x, off.y, -2.0 + (i * 3 + v) % 3), 3.2 + 0.4 * ((i + v) % 3)])
+	for i in 4:  # 上の輪
+		var off := Vector2.from_angle(TAU * i / 4.0 + v * 1.1 + 0.4) * 3.9
+		clumps.append([c + Vector3(off.x, off.y, 3.6 + (i % 2) * 1.2), 3.2])
 	_clumps(m, clumps, leaf, 8)
 	return m
 
@@ -925,22 +941,36 @@ static func bush_model(v: int) -> VoxelModel:
 	_clumps(m, clumps, leaf, 0, Color("d9463b") if v == 1 else Color(0, 0, 0, 0))
 	return m
 
-## 石の壁（試作1）：れんがを積んだ柱。
+## 石の壁（試作1）：大きさのちがう石を積んだ柱。石ごとに色を少し変え、上のふちは明るい。
 static func wall_model() -> VoxelModel:
 	var n := 14 * FINE
 	var images: Array[Image] = []
 	for z in 20:
 		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-		var mortar := z % 5 == 0
 		if z == 19:
-			img.fill(WALL_COLOR.lerp(VoxelShade.LIGHT, 0.12))
+			for y in n:
+				for x in n:
+					var shift := 5 if (y / 9) % 2 == 1 else 0
+					var seam := y % 9 == 0 or (x + shift) % 10 == 0
+					var c := WALL_COLOR.lerp(VoxelShade.LIGHT, 0.14 + 0.05 * _hash3((x + shift) / 10, y / 9, 1, 3))
+					if x == 0 or y == 0 or x == n - 1 or y == n - 1:
+						c = WALL_COLOR.lerp(VoxelShade.LIGHT, 0.4)
+					img.set_pixel(x, y, c.darkened(0.2) if seam else c)
 		else:
 			img.fill(WALL_COLOR)
 			for r in _ring_cached(0, n):
-				var brick: bool = mortar or ((r[4] + (z / 5) * 8) % 14 == 0)
-				img.set_pixel(r[0], r[1], _side(WALL_COLOR.darkened(0.15) if brick else WALL_COLOR, r[3]))
+				img.set_pixel(r[0], r[1], _side(_masonry(WALL_COLOR, r[4], z, r[3], 5, 9), r[3]))
 		images.append(img)
 	return VoxelModel.from_images(images)
+
+## 積んだ石の色：1段の高さ row_h・石の幅 w。石ごとに明るさを変え、上のふちは明るく、目地は暗い。
+static func _masonry(base: Color, along: int, z: int, face: int, row_h: int, w: int) -> Color:
+	var row := z / row_h
+	var a := along + (row % 2) * (w / 2) + _hash3(row, face, 5, 3)
+	if z % row_h == 0 or a % w == 0:
+		return base.darkened(0.3)
+	var c := base.lightened(0.09 * _hash3(a / w, row, face, 3)) if _hash3(a / w, row, face + 9, 4) != 0 else base.darkened(0.1)
+	return c.lightened(0.14) if z % row_h == row_h - 1 else c
 
 ## 背の高い草：歩けるが、キャラの足元から腰までが隠れる（草原のボスの「草むら」）。
 ## 葉は細い縦の筋で、根もとが暗く、先が明るい。v で生え方を変える。
@@ -961,26 +991,55 @@ static func tallgrass_model(v: int) -> VoxelModel:
 			m.set_voxel(Vector3i(roundi(p.x), roundi(p.y), z), c)
 	return m
 
-## 崩れた石の壁：積んだ石の塊。上はでこぼこに崩れ、ところどころ苔。v で高さを変える。
+## 崩れた石の壁：石を積んだ壁。上は角ごとに違う高さで階段のように崩れ、欠けた石が乗り、つたと苔が垂れる。v で高さを変える。
 static func stonewall_model(v: int) -> VoxelModel:
-	var m := VoxelModel.new()
-	var top_h: int = [18, 24, 12][v]
-	m.size = Vector3i(TEX, TEX, top_h + 6)
-	for yy in TEX:
-		for xx in TEX:
-			var bx := xx / 8
-			var by := yy / 8
-			var hh := top_h + _hash3(bx, by, v, 6) - 2
-			for z in hh:
-				var row := z / 5
-				var seam := z % 5 == 0 or (xx + yy + (row % 2) * 6) % 12 == 0
-				var c := Color("9a968e") if seam == false else Color("77736c")
-				if _hash3(bx + row, by, v, 5) == 0 and not seam:
-					c = Color("a8a49a")
-				if z >= hh - 2 and _hash3(xx / 3, yy / 3, v, 4) == 0:
-					c = Color("5f8f45")  # 上の苔
-				m.set_voxel(Vector3i(xx, yy, z), c)
-	return VoxelShade.apply(m)
+	var top_h: int = [20, 25, 15][v]
+	var base := Color("9a968e")
+	var moss := Color("5f8f45")
+	var images: Array[Image] = []
+	# 8×8 の塊ごとの高さ（石の段 5 の倍数で崩れる）
+	var tops := []
+	for i in 16:
+		tops.append(top_h - 5 * [0, 0, 1, 0, 1, 2, 0, 1][_hash3(i % 4, i / 4, v + 2, 8)] - (1 if _hash3(i, v, 3, 3) == 0 else 0))
+	var at := func(x: int, y: int) -> int:
+		return -1 if x < 0 or y < 0 or x >= TEX or y >= TEX else int(tops[(y / 8) * 4 + x / 8])
+	for z in top_h:
+		var img := Image.create(TEX, TEX, false, Image.FORMAT_RGBA8)
+		for y in TEX:
+			for x in TEX:
+				var hh: int = at.call(x, y)
+				if z >= hh:
+					continue
+				var c := base
+				if z == hh - 1:
+					c = base.lerp(VoxelShade.LIGHT, 0.2 + 0.08 * _hash3(x / 8, y / 8, v, 3))
+					if x % 8 == 0 or y % 8 == 0:
+						c = base.darkened(0.12)
+					if _hash3(x / 4, y / 4, v, 7) == 0:
+						c = moss.lightened(0.08 * _hash3(x, y, 1, 3))
+				else:
+					var face := -1
+					if at.call(x, y + 1) <= z or at.call(x, y + 2) <= z:
+						face = 2
+					elif at.call(x + 1, y) <= z or at.call(x + 2, y) <= z:
+						face = 1
+					elif at.call(x - 1, y) <= z or at.call(x - 2, y) <= z:
+						face = 3
+					elif at.call(x, y - 1) <= z or at.call(x, y - 2) <= z:
+						face = 0
+					if face < 0:
+						if z < hh - 3:
+							continue  # 中は見えない
+					else:
+						var along := x if face % 2 == 0 else y
+						c = _masonry(base, along, z, face, 5, 11)
+						var hang := _hash3(along / 2, face, v, 9)  # 垂れるつた
+						if hang < 2 and hh - z < 3 + hang * 4 or z < 2 and _hash3(along / 2, z, face, 3) == 0:
+							c = moss.darkened(0.12 * ((z + along) % 2))
+						c = _side(c, face)
+				img.set_pixel(x, y, c)
+		images.append(img)
+	return VoxelModel.from_images(images)
 
 ## 石の柱：丸い柱に、上下の台。v=2 は途中で折れている。
 static func column_model(v: int) -> VoxelModel:
@@ -1025,50 +1084,91 @@ static func well_model() -> VoxelModel:
 	VoxelDraw.fill(m, Vector3i(14, 15, 12), Vector3i(17, 16, 21), Color("5a3a22"))  # 釣瓶の縄
 	return VoxelShade.apply(m)
 
-## 家の1マス分。ew は東（2）・西（1）が外のふちか、dn・ds は北・南のふちまでのマス数。
-## 壁は白い漆喰に木の柱、屋根は赤い瓦の切妻（棟は東西に通る）。南のふちの真ん中のマスに戸、ほかの南と東西の壁に窓。
+## 家の1マス分。ew は東（2）・西（1）が外のふちか、どちらでもなく窓のマス（4）か（0 は戸のマス）、dn・ds は北・南のふちまでのマス数。
+## 石の土台と、白い漆喰に木の柱と筋交いの壁。屋根は1枚ずつ色の違う赤い瓦の切妻（棟は東西に通る）で、軒の下は影、
+## 妻側は三角の壁。南のふちの真ん中のマスに戸、ほかの南北の壁に窓（花の箱つき）、東のふちの棟に煙突。
 static func house_model(ew: int, dn: int, ds: int) -> VoxelModel:
 	var wall_top := 18  # 壁の高さ（輪切り）
 	var depth := dn + ds + 1  # 家の南北のマス数
 	var images: Array[Image] = []
 	var plaster := Color("eee3cc")
 	var timber := Color("7a4a2a")
-	var roof_a := Color("b5523a")
-	var roof_b := Color("9c4230")
+	var tiles := [Color("b5523a"), Color("a84a36"), Color("bf5c40"), Color("9c4230")]
 	# 屋根の高さ：南北のふちから棟へ、1px（ゲームの座標）進むごとに 0.6 上がる
 	var half := depth * 16.0 / 2.0
-	var max_z := wall_top + int(half * 0.6) + 2
+	var ridge_z := wall_top + int((half - 0.25) * 0.6)
+	var chimney := (ew & 2) != 0 and int(half) / 16 == dn
+	var max_z := ridge_z + (7 if chimney else 2)
+	var south := (dn * 16.0 + 8.0) > half  # このマスは棟より南か
 	for z in max_z:
 		var img := Image.create(TEX, TEX, false, Image.FORMAT_RGBA8)
 		for yy in TEX:
 			var gy := dn * 16.0 + (yy + 0.5) / FINE  # 家の北のふちからの距離（px）
 			var from_edge := minf(gy, depth * 16.0 - gy)
 			var roof_z := wall_top + int(from_edge * 0.6)
+			var on_n := dn == 0 and yy < 2
+			var on_s := ds == 0 and yy >= TEX - 2
 			for xx in TEX:
 				var outside_w := (ew & 1) != 0 and xx < 2
 				var outside_e := (ew & 2) != 0 and xx >= TEX - 2
-				var on_n := dn == 0 and yy < 2
-				var on_s := ds == 0 and yy >= TEX - 2
-				var eave := 1 if (on_n or on_s) else 0
-				if z < wall_top:
-					if on_n or on_s or outside_w or outside_e:
-						var c := plaster
-						var corner := (outside_w or outside_e) and (on_n or on_s)
-						if corner or z < 2 or z >= wall_top - 2:
+				var face := 2 if on_s else 0 if on_n else 3 if outside_w else 1 if outside_e else -1
+				if chimney and xx >= 18 and xx <= 25 and absf(gy - half) < 4.0 and z >= wall_top:
+					var brick := (z % 3 == 0 or (xx + yy + (z / 3) % 2 * 3) % 6 == 0) and z < max_z - 2
+					var cc := Color("8a5a4a").darkened(0.18) if brick else Color("9a6a58")
+					if z >= max_z - 2:
+						cc = Color("6d6a70") if xx <= 19 or xx >= 24 or absf(gy - half) > 3.0 else Color("2a2430")
+					img.set_pixel(xx, yy, cc)
+				elif z < wall_top or (z <= roof_z - 2 and (outside_w or outside_e)):
+					if face < 0:
+						continue
+					var along := xx if face % 2 == 0 else yy
+					var c := plaster if _hash3(along / 3, z / 2, face, 9) != 0 else plaster.darkened(0.05)
+					var corner := (outside_w or outside_e) and (on_n or on_s)
+					if corner or z == wall_top - 1 or z == wall_top - 2 or (face % 2 == 1 and along % 16 < 2 and z < wall_top) or (z > wall_top and along % 16 < 2):
+						c = timber.lightened(0.08 * ((z + along) % 2))
+					elif z == wall_top - 3 or z == wall_top - 4 or z >= roof_z - 3:
+						c = plaster.darkened(0.2)  # 軒の影
+					if z < 3:
+						c = _masonry(Color("8d8a86"), along, z + 1, face, 4, 7)
+					if on_s and ew == 0 and xx >= 9 and xx <= 22 and z < 15:  # 戸と、その枠
+						if xx <= 10 or xx >= 21 or z >= 13:
+							c = timber.darkened(0.15)
+						elif z < 1:
+							c = Color("a5a19a")
+						else:
+							c = Color("6e4526") if xx % 4 != 0 else Color("523219")
+							if xx == 18 and (z == 6 or z == 7):
+								c = Color("ffd23f")
+							elif z == 11 or z == 3:
+								c = Color("4a4a55")
+					elif (on_s or on_n) and ew != 0 and xx >= 9 and xx <= 22 and z >= 5 and z <= 14:  # 窓と花の箱
+						if z <= 6:
+							c = timber if z == 5 else [Color("e0584f"), Color("5fa845"), Color("ffd257"), Color("5fa845")][(xx + 1) / 2 % 4]
+						elif xx <= 10 or xx >= 21:
+							c = Color("4f7f6a")  # よろい戸
+						elif xx <= 12 or xx >= 19 or z == 7 or z == 14 or xx == 15 or xx == 16:
 							c = timber
-						# 戸（南のふちで、東西の真ん中）と窓
-						if on_s and xx >= 11 and xx <= 20 and z < 13 and ew == 0:
-							c = Color("5a3a22") if xx != 18 else Color("ffd23f")
-						elif (xx >= 9 and xx <= 14 or xx >= 18 and xx <= 23) and z >= 7 and z <= 12 and (on_s or on_n) and ew != 0:
-							c = Color("4a6a8a") if z != 9 else timber
-						img.set_pixel(xx, yy, c)
-					else:
-						img.set_pixel(xx, yy, plaster.darkened(0.1))
-				elif z <= roof_z and z >= wall_top - eave:
-					var row := (int(from_edge * 0.6) - (roof_z - z)) / 2
-					var c2 := roof_a if (row + xx / 6) % 2 == 0 else roof_b
-					if z == roof_z:
-						c2 = c2.lerp(VoxelShade.LIGHT, 0.12) if yy < TEX / 2 + (dn - ds) * 16 else c2
+						else:
+							c = Color("9fd0e0") if (xx + z) % 7 < 2 else Color("4a6a8a")
+					if not corner or z < 3:
+						c = _side(c, face)
+					img.set_pixel(xx, yy, c)
+				elif z <= roof_z and z >= mini(roof_z - 1, wall_top + (0 if face < 0 else -1)):
+					var row := int(from_edge / 2.5)
+					var col := (xx + (row % 2) * 4) / 8
+					var c2: Color = tiles[_hash3(col + ew * 5, row, dn, 4)]
+					if fposmod(from_edge, 2.5) < 0.6:
+						c2 = c2.darkened(0.28)  # 瓦の段の影
+					elif (xx + (row % 2) * 4) % 8 == 0:
+						c2 = c2.darkened(0.14)
+					elif fposmod(from_edge, 2.5) > 1.9:
+						c2 = c2.lerp(VoxelShade.LIGHT, 0.14)
+					if from_edge > half - 1.1:
+						c2 = Color("c97a58") if xx % 6 != 0 else Color("8f4433")  # 棟の瓦
+					elif outside_w or outside_e or from_edge < 0.6:
+						c2 = Color("6e3024")  # 屋根の端
+					elif not south:
+						c2 = c2.lerp(VoxelShade.SHADOW, 0.12)
 					img.set_pixel(xx, yy, c2)
 		images.append(img)
 	return VoxelModel.from_images(images)

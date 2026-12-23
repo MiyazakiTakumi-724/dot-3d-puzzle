@@ -9,11 +9,11 @@ extends RefCounted
 
 const STEP_PX := 5.0  ## 足を1回出すあいだに進む距離（ゲームの座標のpx）
 const BOB_PX := 0.5  ## 足を出しているときに体を下げる量（本当の画面の1px）
-const STRIDE_TWIST := 0.11  ## 歩くときに肩を軽くひねる量（ラジアン）
+const STRIDE_TWIST := 0.04  ## 歩くときに肩を軽くひねる量（ラジアン）
 const RELEASE_TIME := 0.25  ## 鉄球を放したあと、両手を前に出している時間
 const PICKUP_TIME := 0.2  ## 拾うときにかがむ時間
 const PICKUP_DIP := 6  ## 拾うときに一番かがんだときの、描かない下の輪切りの数
-const SWING_TWIST := 0.8  ## 剣を振るときのひねり（ラジアン。剣を持つ側の−から＋へ）
+const SWING_TWIST := 0.45  ## 剣を振るときのひねり（ラジアン。剣を持つ側の−から＋へ）
 const SLASH_LUNGE_PX := 1.2  ## 斬るときに少し前へ踏み込む量
 const THRUST_PX := 3.0  ## 突きで前へ踏み込む量（ゲームの座標のpx）
 const BOW_BRACE_TWIST := -0.14  ## 弓を引くときの半身の構え（ラジアン）
@@ -29,11 +29,15 @@ const HURT_PX := 1.5  ## ダメージでのけぞる量
 const CLIMB_LIFT_PX := 6.0  ## よじ登りきる直前に、体が上がる量
 const KNEEL_TIME := 0.35  ## 倒れるとき、ひざをつくまでの時間（そのあと横たわる）
 const KNEEL_DIP := 8  ## ひざをついたときに描かない下の輪切りの数
+const SLASH_WIND := 0.18  ## 斬る動きのうち、後ろへ引く姿の割合（すぐ振り出すので短く）
+const SLASH_HIT := 0.55  ## ここまでが振り出した姿。残りは振り抜いた姿で止まる
+const FOLLOW_TIME := 0.14  ## 振り終わったあとも、振り抜いた姿で止まっている時間（歩き出すと解ける）
+const HURT_POSE_TIME := 0.2  ## のけぞる姿の時間
 const LAND_TIME := 0.12  ## 着地で縮んでいる時間
 const LAND_SQUASH := 0.78  ## 着地の瞬間の、輪切りの間の詰め方（1でそのまま）
 const BREATH_DELAY := 0.25  ## 立ち止まってから呼吸の揺れが始まるまでの間
 
-const WALK_POSES := ["step_l", "", "step_r", ""]
+const WALK_POSES := ["step_l", "pass_l", "step_r", "pass_r"]  ## 足が着く → ひざを引き上げて通る → 反対の足が着く → 通る
 
 enum Down { NONE, DYING, FALLING }
 
@@ -50,6 +54,8 @@ var _spin := false
 var _land_t := 0.0
 var _loose_t := 0.0
 var _hurt_t := 0.0
+var _follow_t := 0.0
+var _dodging := false
 var _charge := -1.0
 var _climb := 0.0
 var _down := Down.NONE
@@ -71,6 +77,7 @@ func update(delta: float, moved_px: float) -> void:
 	_land_t = maxf(0.0, _land_t - delta)
 	_loose_t = maxf(0.0, _loose_t - delta)
 	_hurt_t = maxf(0.0, _hurt_t - delta)
+	_follow_t = maxf(0.0, _follow_t - delta)
 	if _down != Down.NONE:
 		_down_t += delta
 	stepped = false
@@ -104,6 +111,7 @@ func play_swing(seconds: float, thrust := false) -> void:
 	_play("thrust" if thrust else "slash", seconds)
 	_twist_t = 0.0 if thrust else seconds
 	_twist_len = seconds
+	_follow_t = 0.0 if thrust else seconds + FOLLOW_TIME
 	_spin = false
 
 ## 回転斬り（seconds の間に1回転）。
@@ -131,6 +139,10 @@ func play_hurt() -> void:
 
 func play_land() -> void:
 	_land_t = LAND_TIME
+
+## 回避ステップの間か。毎フレーム渡す。
+func set_dodge(on: bool) -> void:
+	_dodging = on
 
 ## 弓のチャージ率（Bow.rate。溜めていなければ負）。毎フレーム渡す。
 func set_charge(rate: float) -> void:
@@ -160,6 +172,8 @@ func revive() -> void:
 	_land_t = 0.0
 	_loose_t = 0.0
 	_hurt_t = 0.0
+	_follow_t = 0.0
+	_dodging = false
 	_charge = -1.0
 	_climb = 0.0
 	_moving = false
@@ -173,14 +187,21 @@ func pose() -> String:
 			return "down" if _down_t >= KNEEL_TIME else ""
 		Down.FALLING:
 			return "climb"
+	if _dodging:
+		return "dodge"
+	if _action == "slash" and not _spin and _action_len > 0.0:
+		var k := 1.0 - _action_t / _action_len
+		return "slash_wind" if k < SLASH_WIND else ("slash" if k < SLASH_HIT else "slash_follow")
 	if _action != "":
 		return _action
+	if _hurt_t > HURT_TIME - HURT_POSE_TIME:
+		return "hurt"
 	if _climb > 0.0:
 		return "climb"
 	if _charge >= 0.0:
 		return "draw_full" if _charge >= 1.0 else "draw"
 	if not _moving:
-		return ""
+		return "slash_follow" if _follow_t > 0.0 else ""
 	return WALK_POSES[int(_walk_dist / STEP_PX) % WALK_POSES.size()]
 
 ## 体を下げる量（ゲームの座標のpx）。

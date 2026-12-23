@@ -25,6 +25,12 @@ var _layers: Array[ImageTexture] = []
 var _atlas: Texture2D
 var _slice := Vector2.ZERO
 var _count := 0
+## 切り取って詰めた絵（VoxelGrid の模型）の、輪切りごとの場所とずれ（2026-12-24）。空なら _slice の大きさで縦に並んでいる
+var _rects: Array[Rect2] = []
+var _offs: Array[Vector2] = []
+## 模型の、色のある所の高さと横の広さ（ゲームの座標のpx に直す前のボクセル）。クリックする所を決めるのに使う（body_px）
+var _body := Vector2.ZERO
+var _model: VoxelModel
 ## 輪切り1枚（ボクセル1つ）の大きさ（ゲームの座標のpx）。細かく描く物（主人公）は 1 / StackCamera.PIXEL_SCALE にして、
 ## ボクセル1つを本当の画面の1pxで描く。
 var voxel_scale := 1.0
@@ -79,9 +85,15 @@ func _sort_map() -> HeightMap:
 	return sort_map
 
 func set_model(m: VoxelModel) -> void:
+	if m == _model:
+		return  # 毎フレーム姿を決めなおすので、同じなら何もしない
+	_model = m
 	_atlas = m.atlas()
 	_slice = Vector2(m.size.x, m.size.y)
 	_count = m.size.z
+	_rects = m.rects()
+	_offs = m.offs()
+	_body = m.body()
 	_layers = []
 	queue_redraw()
 
@@ -116,20 +128,31 @@ func jolt() -> Vector2:
 	var side := 1.0 if int(_jolt_t * 50.0) % 2 == 0 else -1.0
 	return Vector2(side * _jolt_amp * _jolt_t / _jolt_len, 0.0)
 
+## 体の高さと横の広さ（ゲームの座標のpx）。
+func body_px() -> Vector2:
+	return Vector2(_body.x * layer_step(), _body.y * voxel_scale)
+
 ## 輪切りの枚数。
 func layer_count() -> int:
 	return _count if _atlas != null else _layers.size()
 
 ## 別の StackSprite と同じ輪切りを使う（浮き足場の下に線で見せるときなど）。
 func copy_layers(other: StackSprite) -> void:
+	_model = other._model
 	_atlas = other._atlas
 	_slice = other._slice
 	_count = other._count
+	_rects = other._rects
+	_offs = other._offs
+	_body = other._body
 	_layers = other._layers
 
 ## i 枚目の輪切りを、いまの変形で真ん中に描く。
 func _draw_slice(i: int, col := Color.WHITE) -> void:
-	if _atlas != null:
+	if not _rects.is_empty():
+		if _rects[i].size.x > 0.0:
+			draw_texture_rect_region(_atlas, Rect2(_offs[i] - _slice * 0.5, _rects[i].size), _rects[i], col)
+	elif _atlas != null:
 		draw_texture_rect_region(_atlas, Rect2(-_slice * 0.5, _slice), Rect2(0, i * (_slice.y + 1.0), _slice.x, _slice.y), col)
 	else:
 		var t := _layers[i]

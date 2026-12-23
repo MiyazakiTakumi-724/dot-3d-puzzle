@@ -99,6 +99,16 @@ var _hero_turn_vis := 0.0
 var _hero_land_t := 0.0
 var _hero_throw_t := 0.0
 var _hero_idle_t := 0.0
+## 倒れてからの時間（のけぞってから横たわる）
+var _down_t := 0.0
+## 射手が矢を放った姿・ぬしが痛がる姿の残り（番号 → 秒）
+const DOWN_DELAY := 0.16
+const SHOOT_TIME := 0.36
+const HURT_TIME := 0.3
+var _shoot_t := {}
+var _hurt_t := {}
+## まだ作っていない敵の姿 [種類, ぬしか, 姿]
+var _pose_queue: Array = []
 
 func _ready() -> void:
 	_terrain_root = Node2D.new()
@@ -172,6 +182,10 @@ func _rebuild_all() -> void:
 	_hero_land_t = 0.0
 	_hero_throw_t = 0.0
 	_hero_idle_t = 0.0
+	_down_t = 0.0
+	_shoot_t.clear()
+	_hurt_t.clear()
+	_queue_poses()
 	_place_actors(1.0)
 
 ## 設定変更時に現在の盤面・地形を描き直す。
@@ -546,7 +560,6 @@ func _build_actors() -> void:
 	_enemy_sprites.clear()
 	for e in state.enemies:
 		var s := _actor(enemy_model(e["kind"], e.get("boss", false)), 2)
-		s.voxel_scale = model_scale(("boss_" if e.get("boss", false) else "") + e["kind"])
 		s.shadow_radius = 5.0
 		s.sort_radius = 3.8
 		if e.has("facing"):
@@ -588,20 +601,18 @@ static func enemy_kind(kind: String) -> EnemyKind.Kind:
 			return EnemyKind.Kind.WOLF
 	return EnemyKind.Kind.WEAK
 
-## 図鑑の id（slime・boss_wolf など）の模型を描く大きさ。敵は EnemyModels の大きさ、影は主人公と同じ、ぬしはさらに大きく。
-static func model_scale(id: String) -> float:
-	var boss := id.begins_with("boss_")
-	var kind := id.trim_prefix("boss_")
-	var base := EnemyModels.DRAW_SCALE if kind in ["slime", "archer", "boar", "wolf", "turtle"] else 0.5
-	return base * (BOSS_SCALE if boss else 1.0)
-
-## 敵の姿。影は主人公を暗くした姿（ぬしは王のかんむり）。
-static func enemy_model(kind: String, boss := false) -> VoxelModel:
+## 敵の姿（pose は EnemyModels.ALL_POSES：立つ・歩く4コマ・構え・当てる・余韻・痛い）。影は主人公を暗くした姿（ぬしは王のかんむり）。
+## ぬしは引きのばさず、BOSS_SCALE 倍の細かさで組む（点の大きさがほかとそろう。2026-12-24）。
+static func enemy_model(kind: String, boss := false, pose := "") -> VoxelModel:
+	var zoom := BOSS_SCALE if boss else 1.0
 	if kind == "shadow":
-		return PuzzleProps.shadow_hero(boss)
+		var w := EnemyModels.WALK.find(pose)
+		return PuzzleProps.shadow_hero(HeroModel.WALK[w] if w >= 0 else pose, zoom)
 	if kind == "turtle":
-		return PuzzleProps.lava_turtle()
-	return EnemyModels.model(enemy_kind(kind))
+		return PuzzleProps.lava_turtle(pose, zoom)
+	if boss:
+		return EnemyModels.big(enemy_kind(kind), pose, zoom)
+	return EnemyModels.model(enemy_kind(kind), true, pose)
 
 func _actor(model: VoxelModel, bias: int) -> StackSprite:
 	var s := StackSprite.new()
@@ -620,9 +631,43 @@ func _hero_model(pose: String) -> VoxelModel:
 
 static func warm_models() -> void:
 	for held in [HERO_BALL, ""]:
-		for pose in ["", "step_l", "step_r", "release", "climb"]:
-			HeroModel.build(held, "", pose)
-	HeroModel.build("", "", "down")
+		for pose in HeroModel.ANY_POSES + ["release", "climb", "push"]:
+			HeroModel.build(held, "", pose).atlas()
+	HeroModel.build("", "", "down").atlas()
+
+## この面の敵の、まだ作っていない姿（1つ 10〜40ms かかるので、面に入ってから1フレームに1つずつ作る。動いた瞬間に止まらないように）。
+func _queue_poses() -> void:
+	_pose_queue.clear()
+	var seen := {}
+	for e in state.enemies:
+		var boss: bool = e.get("boss", false)
+		var key := "%s/%s" % [e["kind"], boss]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		for pose in EnemyModels.WALK + (["wind", "hit", "follow"] if e["kind"] == "archer" else ["hit"]) + (["hurt"] if boss else []):
+			_pose_queue.append([e["kind"], boss, pose])
+
+## 敵の、いまの姿の名前。moving は歩いている途中、q は1マスのうちどこまで進んだか（0〜1）。
+## 射手は次に撃つ番のあいだ弓を引いて待ち、撃つと放つ。目を回しているぬしと、鉄球が当たったぬしは痛い姿。主人公に届いた敵はかみつく。
+func enemy_pose(i: int, moving := false, q := 0.0) -> String:
+	var e: Dictionary = state.enemies[i]
+	if _hurt_t.get(i, 0.0) > 0.0:
+		return "hurt"
+	if not e["alive"]:
+		return "hurt" if e.get("boss", false) else ""
+	var caught: bool = state.result == PuzzleState.Result.DEAD and state.dead_reason == "touch" and e["cell"] == state.hero and e["layer"] == state.hero_layer
+	if caught and (not moving or q > 0.6):
+		return "hit"
+	if moving:
+		return EnemyModels.WALK[mini(3, int(q * 4.0))]
+	if e.get("stun", 0) > 0:
+		return "hurt"
+	if _shoot_t.get(i, 0.0) > 0.0:
+		return "hit" if _shoot_t[i] > SHOOT_TIME * 0.6 else "follow"
+	if state.result == PuzzleState.Result.PLAYING and state.archer_fires_next(i):
+		return "wind"
+	return ""
 
 ## p（0〜1）の時点の位置に置く。
 func _place_actors(p: float) -> void:
@@ -658,7 +703,7 @@ func _place_actors(p: float) -> void:
 	var stride_twist := 0.0
 	var fwd_px := 0.0
 	if _dying > 0.0:
-		pose = "down"
+		pose = "hurt" if _down_t < DOWN_DELAY else "down"
 	elif _hero_throw_t > 0.0:
 		pose = "release"
 		fwd_px = 1.4 * sin((_hero_throw_t / 0.25) * PI)
@@ -668,9 +713,13 @@ func _place_actors(p: float) -> void:
 			fwd_px = 1.2 * sin(cur_q * PI)
 		elif cur_kind in ["climb", "ladder", "rope"] and cur_q < 0.75:
 			pose = "climb"
-		else:
-			pose = "step_l" if int(cur_q * 2.0) % 2 == 0 else "step_r"
-			stride_twist = HeroAnim.STRIDE_TWIST if pose == "step_l" else -HeroAnim.STRIDE_TWIST
+		elif cur_kind == "slide":
+			pose = "dodge"  # 氷の上：足を開いて低くすべる
+		elif cur_kind == "spring":
+			pose = "climb" if cur_q < 0.6 else "release"  # 両手を上げて跳び、開いて降りる
+		elif cur_kind != "":
+			pose = HeroModel.WALK[mini(3, int(cur_q * 4.0))]  # 1マスで、左足が着く → 通る → 右足が着く → 通る
+			stride_twist = {"step_l": HeroAnim.STRIDE_TWIST, "step_r": -HeroAnim.STRIDE_TWIST}.get(pose, 0.0)
 	elif _clear_t >= 0.0:
 		pose = "release" if fmod(_clear_t, 0.9) < 0.55 else ""
 	_hero.set_model(_hero_model(pose))
@@ -710,12 +759,17 @@ func _place_actors(p: float) -> void:
 		var ep := world(e["cell"])
 		var eh := float(state.floor_height(e["cell"], e["layer"]))
 		var ehop := 0.0
-		if _enemy_moves.has(i) and p < 1.0:
+		var moving := _enemy_moves.has(i) and p < 1.0
+		if moving:
 			var mv: Array = _enemy_moves[i]
 			var q := clampf(p, 0.0, 1.0)
 			ep = world(mv[0]).lerp(world(mv[1]), q)
 			eh = lerpf(mv[2], mv[3], _height_curve(q, mv[2], mv[3]))
-			ehop = sin(q * PI) * 2.0
+			ehop = sin(q * PI) * (4.0 if e["kind"] == "slime" else 1.0)  # スライムは跳ねて、足のあるものは歩く
+			var cells: int = maxi(1, absi(mv[1].x - mv[0].x) + absi(mv[1].y - mv[0].y))
+			s.set_model(enemy_model(e["kind"], e.get("boss", false), enemy_pose(i, true, fposmod(q * cells, 1.0))))
+		else:
+			s.set_model(enemy_model(e["kind"], e.get("boss", false), enemy_pose(i)))
 		_set_actor(s, ep, eh, ehop)
 		s.draw_bias = _layer_bias(ep, eh, 2)
 		if e["kind"] == "archer" or e["kind"] == "boar":
@@ -1056,7 +1110,8 @@ func _tall_things(with_hero := true) -> Dictionary:
 	return d
 
 func _body(s: StackSprite) -> Vector2:
-	return Vector2(s.layer_count() * s.layer_step() * 0.9, maxf(5.0, s._slice.x * s.voxel_scale * 0.4))
+	var b := s.body_px()
+	return Vector2(b.x * 0.9, clampf(b.y * 0.4, 5.0, 11.0))
 
 ## 画面の点の下にいる敵の番号（体の真ん中から10px以内で一番近いもの）。
 func enemy_under(screen: Vector2) -> int:
@@ -1079,6 +1134,8 @@ func _start_anim(_before: PuzzleState) -> void:
 	_hero_segs.clear()
 	_enemy_moves.clear()
 	_crate_move.clear()
+	_shoot_t.clear()
+	_hurt_t.clear()
 	_sync_crates()
 	_make_ball_paths()
 	var hero_events: Array = []
@@ -1104,6 +1161,8 @@ func _start_anim(_before: PuzzleState) -> void:
 				_crate_move = {"sprite": cs, "from": ev["from"], "to": to, "h0": float(ev["z0"] - 1), "h1": bottom}
 			"enemy_die":
 				state.enemies[ev["i"]]["_dying"] = true
+			"shot":
+				_shoot_t[ev["i"]] = SHOOT_TIME
 	# 主人公の動き：歩く・滑る・ワープ・ジャンプ台を順に
 	var t := 0.0
 	var n := hero_events.size()
@@ -1223,6 +1282,15 @@ func _process(delta: float) -> void:
 		_hero_idle_t += delta
 	else:
 		_hero_idle_t = 0.0
+	_down_t = _down_t + delta if _dying > 0.0 else 0.0
+	for d: Dictionary in [_shoot_t, _hurt_t]:
+		for i in d.keys():
+			d[i] -= delta
+			if d[i] <= 0.0:
+				d.erase(i)
+	if not _pose_queue.is_empty() and _anim_t >= 1.0:
+		var next: Array = _pose_queue.pop_front()
+		enemy_model(next[0], next[1], next[2]).atlas()
 	if _stop_t > 0.0:
 		_stop_t -= delta  # ヒットストップ：動きを止める（火花と倒れる敵は動く）
 	elif _anim_t < 1.0:
@@ -1290,6 +1358,7 @@ func _burst(hit: bool) -> void:
 			if e2.get("boss", false) and e2["alive"]:
 				var bs: StackSprite = _enemy_sprites[i]
 				_spark(bs, 1.8, Color.WHITE)
+				_hurt_t[i] = HURT_TIME
 				bs.hit_shake(HIT_STOP_BOSS, 1.5)
 				bs.white_flash = 1.0
 				get_tree().create_timer(0.12).timeout.connect(func(): if is_instance_valid(bs): bs.white_flash = 0.0)

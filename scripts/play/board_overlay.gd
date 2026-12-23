@@ -397,7 +397,7 @@ func _draw_archer_timer(st: PuzzleState, i: int) -> void:
 	var n: int = e["period"]
 	var r := posmod(st.turn + e["phase"], n)
 	var h := float(st.floor_height(e["cell"], e["layer"]))
-	var base := _pt(e["cell"], h + 4.2)
+	var base := _pt(e["cell"], h + (3.9 if e.get("boss", false) else 3.3))
 	for k in n:
 		var p := base + Vector2((k - (n - 1) * 0.5) * DOT_GAP, 0)
 		_timer_dot(p, Color(1.0, 0.2, 0.15) if k == r else Color(0.08, 0.07, 0.1), k == r)
@@ -433,7 +433,7 @@ func _draw_shadow_plan(st: PuzzleState, i: int) -> void:
 func _draw_boss_marks(st: PuzzleState, i: int) -> void:
 	var e: Dictionary = st.enemies[i]
 	var h := float(st.floor_height(e["cell"], e["layer"]))
-	var lift := 5.6 if e["kind"] == "archer" else (4.6 if e["kind"] == "shadow" else 4.0)
+	var lift := 4.8 if e["kind"] == "archer" else (4.6 if e["kind"] == "shadow" else 4.0)
 	var base := _pt(e["cell"], h + lift)
 	var n: int = e["max_hp"]
 	for k in n:

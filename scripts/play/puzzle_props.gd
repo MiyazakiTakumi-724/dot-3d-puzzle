@@ -416,88 +416,92 @@ static func magnet(on: bool) -> VoxelModel:
 		_cache[key] = VoxelShade.apply(m)
 	return _cache[key]
 
-## 影（2026-11-27 地方5の敵）：主人公の姿を、濃い紫の暗い色にした写し。目だけ赤く光る。
-## boss（闇の王の影）は頭に金の冠をのせる。
-static func shadow_hero(boss := false) -> VoxelModel:
-	var key := "shadow_hero/%s" % boss
+## 影（2026-11-27 地方5の敵）：主人公と同じ姿・同じ動きを、濃い紫の暗い色にした写し。目だけ赤く光る。
+## boss（闇の王の影）は金の冠をのせ、zoom 倍の細かさで大きく組む（2026-12-24、主人公の新しい骨組みで作り直した）。
+static func shadow_hero(pose := "", zoom := 1.0) -> VoxelModel:
+	var boss := zoom > 1.0
+	var key := "shadow_hero/%s/%.2f" % [pose, zoom]
 	if not _cache.has(key):
-		var src := HeroModel.build("", "", "")
-		var m := VoxelModel.new()
-		m.size = src.size + Vector3i(0, 0, 6 if boss else 0)
-		var top := 0
-		var vox := src.voxels()
-		for p: Vector3i in vox:
-			var c: Color = vox[p]
-			var l := c.get_luminance()
-			var dark := Color("1c1430").lerp(Color("5a3f86"), clampf(l * 1.3, 0.0, 1.0))
-			m.set_voxel(p, dark)
-			top = maxi(top, p.z)
-		# 目：顔の前（y の大きい側）の、上から8段目あたりで一番前のボクセルを赤く
-		var eye_z := top - 9
-		var front := {}
-		for p: Vector3i in vox:
-			if p.z == eye_z or p.z == eye_z - 1:
-				var k := Vector2i(p.x, p.z)
-				if not front.has(k) or p.y > front[k].y:
-					front[k] = p
-		var cx := src.size.x / 2
-		for k: Vector2i in front:
-			if absi(k.x - cx) >= 2 and absi(k.x - cx) <= 4:
-				m.set_voxel(front[k], Color("ff4a5a"))
+		VoxelGrid.next_zoom = zoom
+		var parts := HeroModel.grid("", "", pose)
+		VoxelGrid.next_zoom = 1.0
+		var g: VoxelGrid = parts[0]
+		var fg: Figure = parts[1]
+		var iris: Color = HeroModel.STYLES[HeroModel.style]["iris"]
+		g.recolor(func(c: Color) -> Color:
+			if c.is_equal_approx(HeroModel.EYE):
+				return Color("ff3a50")
+			if c.is_equal_approx(iris):
+				return Color("ff8f86")
+			# 明るさの差は残して、夜の紫に（全部を同じ暗さにすると、手足と体が見分けられない）
+			var l := clampf(c.get_luminance(), 0.0, 1.0)
+			return Color("120c22").lerp(Color("46327a"), l * 2.2) if l < 0.45 else Color("46327a").lerp(Color("9a80d8"), (l - 0.45) * 1.5))
 		if boss:
-			var cy := src.size.y / 2
-			for y in range(cy - 6, cy + 6):
-				for x in range(cx - 6, cx + 6):
-					var d := Vector2(x - cx + 0.5, y - cy + 0.5).length()
-					if d <= 5.5 and d > 3.5:
-						m.set_voxel(Vector3i(x, y, top + 1), Color("c9962e"))
-						m.set_voxel(Vector3i(x, y, top + 2), Color("f2c14e"))
-						if (x + y) % 3 == 0:
-							m.set_voxel(Vector3i(x, y, top + 3), Color("ffd23f"))
-							m.set_voxel(Vector3i(x, y, top + 4), Color("fff0a0"))
-		_cache[key] = m
+			_crown(g, fg)
+		_cache[key] = g.model()
 	return _cache[key]
 
-## 溶岩ガメ（2026-12-05 甲虫と入れかえ）：黒い岩の甲羅に、溶岩の光るひび。前（y の大きい側）に頭。
-static func lava_turtle() -> VoxelModel:
-	if not _cache.has("lava_turtle"):
-		var m := VoxelModel.new()
-		m.size = Vector3i(22, 26, 14)
-		var rock := Color("3a3236")
-		var skin := Color("7a4a32")
-		var glow := Color("ff8a2a")
-		# 4本の足
-		for x in [3, 16]:
-			for y in [6, 16]:
-				VoxelDraw.fill(m, Vector3i(x, y, 0), Vector3i(x + 2, y + 2, 3), skin.darkened(0.2))
-		# 頭と首
-		VoxelDraw.ellipsoid(m, Vector3(10.5, 22.0, 5.0), Vector3(3.5, 3.5, 3.0), skin)
-		_eyes_puzzle(m, 25, 6, [9, 12])
-		# 甲羅：低いドーム
-		VoxelDraw.ellipsoid(m, Vector3(10.5, 11.5, 4.0), Vector3(9.5, 10.5, 7.0), rock, func(p: Vector3i) -> bool: return p.z >= 2)
-		# 甲羅のふち
-		VoxelDraw.cylinder(m, Vector2(10.5, 11.5), 9.0, 2, 2, rock.darkened(0.35))
-		# 溶岩のひび：てっぺん近くに六角の線
-		var vox := m.voxels()
-		for y in 26:
-			for x in 22:
-				var top := -1
-				for z in range(13, -1, -1):
-					if vox.has(Vector3i(x, y, z)):
-						top = z
-						break
-				if top < 6:
-					continue
-				var dx := x - 10.5
-				var dy := y - 11.5
-				var ring := absf(Vector2(dx, dy * 0.9).length() - 5.0) < 0.7
-				var spoke := (absf(dx) < 0.6 or absf(dy - dx * 0.6) < 0.6 or absf(dy + dx * 0.6) < 0.6) and Vector2(dx, dy).length() > 5.0
-				if ring or spoke:
-					m.set_voxel(Vector3i(x, y, top), glow)
-		_cache["lava_turtle"] = VoxelShade.apply(m)
-	return _cache["lava_turtle"]
+## 金の冠：兜のまわりの輪と、6つの先に赤い石。
+static func _crown(g: VoxelGrid, fg: Figure) -> void:
+	fg.upper()
+	var hd := fg.head
+	var r := fg.head_radius().x + 1.0
+	var gold := Color("e8b83a")
+	for i in 48:
+		var a := i * TAU / 48.0
+		var at := hd + Vector3(cos(a) * r * 0.86, sin(a) * r * 0.86, 5.4)
+		g.ell(at, Vector3(0.9, 0.9, 1.5), gold)
+	for i in 6:
+		var a := i * TAU / 6.0 + PI / 2
+		var foot := hd + Vector3(cos(a) * r * 0.86, sin(a) * r * 0.86, 6.0)
+		g.limb(foot, foot + Vector3(cos(a) * 0.9, sin(a) * 0.9, 5.2), 1.5, 0.5, gold)
+		g.ell(foot + Vector3(cos(a) * 0.8, sin(a) * 0.8, 1.0), Vector3.ONE * 0.8, VoxelGrid.glow(Color("ff4a5a")))
 
-static func _eyes_puzzle(m: VoxelModel, y: int, z: int, xs: Array) -> void:
-	for x in xs:
-		m.set_voxel(Vector3i(x, y - 1, z), Color("ffe080"))
-		m.set_voxel(Vector3i(x, y - 1, z + 1), Color("201010"))
+## 溶岩ガメ（2026-12-05 甲虫と入れかえ、2026-12-24 作り直し）：黒い岩のかけらが並ぶ甲羅のすき間に、溶岩が光る。
+## 太い足で歩き、構えると頭と足を引っこめ、痛いと口を開ける。前は +y。
+static func lava_turtle(pose := "", zoom := 1.0) -> VoxelModel:
+	var key := "lava_turtle/%s/%.2f" % [pose, zoom]
+	if not _cache.has(key):
+		VoxelGrid.next_zoom = zoom
+		var g := VoxelGrid.new(Vector3i(44, 60, 28))
+		VoxelGrid.next_zoom = 1.0
+		_turtle(g, pose)
+		_cache[key] = g.model()
+	return _cache[key]
+
+static func _turtle(g: VoxelGrid, pose: String) -> void:
+	var rock := Color("4b4248")
+	var skin := Color("a4683f")
+	var claw := Color("2c2226")
+	var lava := Color("ff9630")
+	var k := EnemyModels.WALK.find(pose)
+	var cx := 21.5
+	var bob: float = [0.0, 0.8, 0.0, 0.8][k] if k >= 0 else (-1.4 if pose == "wind" else 0.0)
+	var c := Vector3(cx, 27.0, 6.4 + bob)
+	EnemyModels.beast_legs(g, [Vector3(cx - 8.6, 35, 5.5), Vector3(cx + 8.6, 35, 5.5), Vector3(cx - 8.4, 18, 5.5), Vector3(cx + 8.4, 18, 5.5)],
+		pose, 2.7, skin.darkened(0.12), claw, 3.4)
+	var wag: float = [1.2, 0.0, -1.2, 0.0][k] if k >= 0 else 0.0
+	g.limb(c + Vector3(0, -12, -1.5), c + Vector3(wag, -18.5, -2.5), 2.2, 0.6, skin.darkened(0.1))
+	g.ell(c, Vector3(11.0, 13.0, 4.4), skin.darkened(0.25))  # 腹
+	# 甲羅：中は光る溶岩、上に岩のかけらを並べる
+	g.ell(c + Vector3(0, 0, 1.2), Vector3(12.2, 13.8, 9.6), VoxelGrid.glow(lava), Vector4(0, 0, 1, c.z + 0.4))
+	for i in 11:  # ふち
+		var a := (i + 0.5) * TAU / 11.0
+		g.rock(c + Vector3(cos(a) * 11.4, sin(a) * 13.0, 2.0), Vector3(3.7, 3.7, 2.9), rock.darkened(0.22), i + 40)
+	for i in 6:  # 中の段
+		var a := i * TAU / 6.0
+		g.rock(c + Vector3(cos(a) * 8.2, sin(a) * 9.4, 6.4), Vector3(4.6, 5.0, 4.4), rock, i + 7)
+	g.rock(c + Vector3(0, 0, 9.4), Vector3(5.0, 5.4, 3.8), rock.lightened(0.08), 3)
+	# 首と頭
+	var out := {"wind": -4.5, "hit": 3.0, "hurt": -2.0}.get(pose, 0.0) as float
+	var hd := c + Vector3(0, 19.6 + out, 3.0 + (1.0 if pose == "hurt" else 0.0))
+	g.limb(c + Vector3(0, 9, 0.6), hd, 3.2, 3.4, skin)
+	g.ell(hd, Vector3(5.4, 5.8, 4.7), skin)
+	g.ell(hd + Vector3(0, 3.4, -0.8), Vector3(3.6, 3.2, 2.8), skin.lightened(0.12))  # 口先
+	var gape := 1 if pose in ["hit", "hurt"] else 0
+	g.front_rect(roundi(cx - 2.5), roundi(cx + 1.5), roundi(hd.z - 2.0) - gape, roundi(hd.z - 2.0), VoxelGrid.glow(Color("3a1614")), int(hd.y))
+	for side: int in [-1, 1]:
+		g.ell(hd + Vector3(side * 3.7, 2.0, 1.6), Vector3(1.6, 1.9, 1.8), VoxelGrid.glow(Color("ffe080")))
+		g.ell(hd + Vector3(side * 4.3, 3.0, 1.5), Vector3(1.0, 1.2, 1.3), VoxelGrid.glow(Color("201010")))
+		g.limb(hd + Vector3(side * 2.4, 1.8, 3.8), hd + Vector3(side * 5.0, 1.0, 3.6), 1.0, 0.8, skin.darkened(0.3))  # まぶた
+	g.rock(hd + Vector3(0, -1.2, 3.4), Vector3(3.0, 3.0, 1.8), rock, 21)
