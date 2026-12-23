@@ -62,18 +62,18 @@ func _init(grid: VoxelGrid, opt: Dictionary, pose: String, over := {}) -> void:
 	p.merge(POSES.get(ALIAS.get(pose, pose), {}), true)
 	p.merge(over, true)
 	var leg: float = opt.get("leg", 8.0) * s
-	var torso: float = opt.get("torso", 10.0) * s
+	var trunk: float = opt.get("torso", 10.0) * s
 	hip_z = leg - float(p["sink"]) * s
 	var lean: float = (float(p["lean"]) + float(opt.get("hunch", 0.0))) * s
 	# 上体：腰を中心に、前後へ傾けて（ずらして）ひねる
 	var pivot := Vector3(cx, cy, hip_z)
-	var shear := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, lean / torso, 1.0))
+	var shear := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, lean / trunk, 1.0))
 	var turn := Basis(Vector3(0, 0, 1), -float(p["twist"]))
 	body_xf = Transform3D(shear * turn, pivot - (shear * turn) * pivot)
 	var w: float = opt.get("width", 6.0) * s
-	shoulder_l = Vector3(cx - w, cy, hip_z + torso - 1.5 * s)
-	shoulder_r = Vector3(cx + w, cy, hip_z + torso - 1.5 * s)
-	chest = Vector3(cx, cy, hip_z + torso * 0.55)
+	shoulder_l = Vector3(cx - w, cy, hip_z + trunk - 1.5 * s)
+	shoulder_r = Vector3(cx + w, cy, hip_z + trunk - 1.5 * s)
+	chest = Vector3(cx, cy, hip_z + trunk * 0.55)
 	var hl: Vector3 = p["hand_l"]
 	var hr: Vector3 = p["hand_r"]
 	var reach: float = opt.get("arm", 1.0) * s
@@ -81,7 +81,7 @@ func _init(grid: VoxelGrid, opt: Dictionary, pose: String, over := {}) -> void:
 	hand_r = shoulder_r + Vector3(hr.x, hr.y, hr.z) * reach
 	var hd: Vector2 = p["head"]
 	var hr0: Vector3 = head_radius()
-	head = Vector3(cx, cy + 0.6 * s + hd.x * s, hip_z + torso + hr0.z * 0.78 + hd.y * s)
+	head = Vector3(cx, cy + 0.6 * s + hd.x * s, hip_z + trunk + hr0.z * 0.78 + hd.y * s)
 
 func head_radius() -> Vector3:
 	var r: float = o.get("head_r", 6.6) * s

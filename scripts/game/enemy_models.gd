@@ -35,7 +35,7 @@ static func model(k: EnemyKind.Kind, awake := true, pose := "") -> VoxelModel:
 	return _cache[key]
 
 ## 大きいぬしの形（2026-12-24 パズル）。引きのばさず、同じ点の大きさのまま zoom 倍の細かさで組む。
-static func big(k: EnemyKind.Kind, pose: String, zoom: float) -> VoxelModel:
+static func zoomed(k: EnemyKind.Kind, pose: String, zoom: float) -> VoxelModel:
 	var key := "%s/x%.2f" % [key_of(k, pose), zoom]
 	if not _cache.has(key):
 		VoxelGrid.next_zoom = zoom

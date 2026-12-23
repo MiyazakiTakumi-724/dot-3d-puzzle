@@ -613,7 +613,7 @@ static func enemy_model(kind: String, boss := false, pose := "") -> VoxelModel:
 	if kind == "turtle":
 		return PuzzleProps.lava_turtle(pose, zoom)
 	if boss:
-		return EnemyModels.big(enemy_kind(kind), pose, zoom)
+		return EnemyModels.zoomed(enemy_kind(kind), pose, zoom)
 	return EnemyModels.model(enemy_kind(kind), true, pose)
 
 func _actor(model: VoxelModel, bias: int) -> StackSprite:

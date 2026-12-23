@@ -55,7 +55,11 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
 - 2026-12-24：Steam に出す準備（`docs/steam-release.md`・`docs/steam-store-draft.md`、design.md 13章）。実績18個、記録と設定の分け、背景（`Backdrop`）、
   全体を見る大きさの直し、はじめの画面、アイコン、書き出しの設定。英語対応と体験版は発売の直前まで作らない（ユーザーの決定）。
   実績を足す・変えるときは `Achievements.LIST` と `docs/steam-release.md` の表をいっしょに直す。
-- テストはGUTで199件、すべて通る（30秒ほど）。
+- 2026-12-24：アクションゲームの新しい模型と動き（dot-3d-game の e5861a1、向こうの `2026-12-23-models-and-motion.md`）を入れた（design.md 14章）。
+  主人公・敵・ぬしは `VoxelGrid`（形の台）と `Figure`（人の骨組み）で作り、姿の名前で動く。`VoxelGrid` の模型は `voxels()` が空なので、`count()`・`get_voxel()`・`body()`（色のある所の高さと幅）を使う。
+  敵の姿は `board.enemy_pose`（歩く4コマ・射手は撃つ前のターンに弓を引く・ぬしの痛い姿）。姿は面に入ってから1フレームに1つずつ作る（`_queue_poses`）。
+  模型の一覧の絵は `xvfb-run -a godot --path . --rendering-driver opengl3 -s tools/model_sheet.gd -- --set=enemies --only=turtle,boss_turtle --out=/tmp/a.png --zoom=3`（set は enemies・hero・terrain・props）。
+- テストはGUTで209件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -132,6 +136,10 @@ scripts/render/ scripts/audio/ scripts/game/ scripts/rules/  アクションゲ�
                  2026-12-10（PC）：stack_sprite.gd の Z_PER_PX を10に・浮き足場の下の奥行き、terrain.gd に cooled（冷えた岩）の面。
                  2026-12-22：atmosphere.gd の霧・溶岩・塔の明かりを上げた（暗くて段差が見えにくかった）。
                  2026-12-24：backdrop.gd・backdrop.gdshader（パズルだけの背景。地方ごとの空・星・遠くの島・雲）。Terrain.add_background は使わない。
+                 2026-12-24：voxel_grid.gd・figure.gd・hero_model.gd・hero_anim.gd・enemy_models.gd・terrain.gd（木・岩・壁）をアクションゲームの e5861a1 に合わせた。パズルだけの違い：
+                 voxel_grid.gd に next_zoom（ぬしを引きのばさず細かいまま大きく組む）と recolor、hero_model.gd に grid（影の敵が使う）、enemy_models.gd に zoomed・射手の弓を少し前に、
+                 terrain.gd の rock_model は低い岩、voxel_model.gd の atlas は ImageTexture のまま（切り取って詰めた場所は rects・offs）、stack_sprite.gd に body_px、
+                 flash.gdshader は COLOR に絵の色をかけなおさない（当たったあと暗いままになる不具合だった）。
                  hit_spark.gd・defeat_fx.gd・flash.gdshader はアクションゲームから写した（defeat_fx は _layers の代わりに copy_layers を使う）。
 tests/           GUTのテスト
 addons/gut/      GUT 9.5.0（アクションゲームと同じく gut_loader.gd の1行を直して 4.7 で動かしている）

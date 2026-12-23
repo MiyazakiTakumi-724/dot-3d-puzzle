@@ -539,6 +539,13 @@ func _show_entry(id: String) -> void:
 		_codex_text.text = "まだ何も見ていない"
 		return
 	_codex_hint.visible = true
+	# 大きいぬしは、名前にかからないように少し下へ
+	var down := 13.0 if id.begins_with("boss_") else 0.0
+	_codex_holder.position.y = -14.0 + down
+	_codex_hint.position.y = 78.0 + down
+	_codex_scroll.position.y = 90.0 + down
+	_codex_scroll.custom_minimum_size.y = 66.0 - down
+	_codex_scroll.size.y = 66.0 - down
 	_codex_group.text = Codex.GROUPS[Codex.group(id)]
 	_codex_name.text = Codex.entry_name(id)
 	_codex_text.text = Codex.text(id)
