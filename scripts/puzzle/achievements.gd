@@ -20,8 +20,17 @@ const LIST := [
 	{"id": "SHARD_50", "name": "瞳の記憶", "text": "記憶のかけらをすべて持ち帰る", "kind": "shard", "n": 50},
 	{"id": "HIDDEN_1", "name": "裏の箱庭", "text": "裏ステージを1つクリアする", "kind": "hidden", "n": 1},
 	{"id": "HIDDEN_10", "name": "裏の裏まで", "text": "裏ステージをすべてクリアする", "kind": "hidden", "n": 10},
-	{"id": "COMBO", "name": "まとめて倒した！", "text": "鉄球1つで、敵を同時に2体倒す", "kind": "flag", "flag": "combo"},
+	{"id": "BORROWED", "name": "敵の力を借りて", "text": "射手の弾で、ほかの敵を倒す", "kind": "flag", "flag": "borrowed"},
+	{"id": "CHALLENGE_1", "name": "もう一つの条件", "text": "挑戦を1つ達成する", "kind": "challenge", "n": 1},
+	{"id": "CHALLENGE_30", "name": "条件つきの名手", "text": "挑戦を30個達成する", "kind": "challenge", "n": 30},
+	{"id": "CHALLENGE_60", "name": "挑む者", "text": "挑戦をすべて達成する", "kind": "challenge", "n": 60},
+	{"id": "TRIAL_1", "name": "試練のはじまり", "text": "試練の箱庭を1面クリアする", "kind": "trial", "n": 1},
+	{"id": "TRIAL_ALL", "name": "試練を越えて", "text": "試練の箱庭をすべてクリアする", "kind": "trial", "n": 0},
+	{"id": "RUN_1", "name": "一気に駆ける", "text": "勝ち抜きを1コース終える", "kind": "run", "n": 1},
+	{"id": "RUN_BOSS", "name": "ぬしたちの宴", "text": "ぬし5連戦を勝ち抜く", "kind": "run_id", "run": "boss"},
+	{"id": "RUN_NO_MISS", "name": "無傷の旅", "text": "失敗なしで勝ち抜きを終える", "kind": "no_miss"},
 	{"id": "CODEX", "name": "箱庭博士", "text": "図鑑をすべてうめる", "kind": "codex"},
+	{"id": "COMPLETE", "name": "灯りの瞳を継ぐ者", "text": "達成率を100％にする", "kind": "complete"},
 	{"id": "MAKER", "name": "箱庭の作り手", "text": "自分で作った面をためしてクリアする", "kind": "flag", "flag": "made"},
 ]
 
@@ -44,7 +53,8 @@ static func update(p: Progress) -> Array:
 	return fresh
 
 static func _counts(p: Progress) -> Dictionary:
-	var c := {"clear": 0, "best": 0, "hidden": 0, "shard": Regions.total_shards(p)}
+	var c := {"clear": 0, "best": 0, "hidden": 0, "shard": Regions.total_shards(p),
+		"challenge": Challenges.count(p), "trial": Extras.trials_cleared(p), "run": Extras.runs_done(p)}
 	for id in Regions.all_ids():
 		if not p.cleared(id):
 			continue
@@ -63,4 +73,12 @@ static func _met(p: Progress, a: Dictionary, count: Dictionary) -> bool:
 			return p.flags.has(a["flag"])
 		"codex":
 			return Codex.ENTRIES.keys().all(func(id): return p.has_seen(id))
+		"trial":
+			return count["trial"] >= (a["n"] if a["n"] > 0 else Regions.TRIALS.size())
+		"run_id":
+			return p.runs.has(a["run"])
+		"no_miss":
+			return p.runs.values().any(func(r): return r["miss"] == 0)
+		"complete":
+			return Extras.percent(p) >= 100
 	return count[a["kind"]] >= a["n"]

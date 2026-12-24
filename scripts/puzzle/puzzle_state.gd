@@ -263,17 +263,19 @@ func key() -> PackedInt32Array:
 			k.append(-9)
 		elif e["kind"] == "slime":
 			k.append(e["cell"].x * 64 + e["cell"].y)
-			k.append(e["idx"] * 4 + e["step"] + 1 + e["layer"] * 2)
+			k.append(e["idx"] * 8 + (e["step"] + 1) * 2 + e["layer"])
 		elif e["kind"] == "boar":
 			k.append(e["cell"].x * 64 + e["cell"].y)
 			k.append(e["facing"] + e["layer"] * 4 + e.get("stun", 0) * 8 + e.get("hp", 0) * 64)
 		elif e["kind"] == "turtle":
 			k.append(e["cell"].x * 64 + e["cell"].y)
-			k.append(e["idx"] * 4 + e["step"] + 1 + e["layer"] * 2 + e.get("stun", 0) * 16 + e.get("hp", 0) * 1000 + e.get("pno", 0) * 100000)
+			k.append(e["idx"] * 8 + (e["step"] + 1) * 2 + e["layer"])
+			k.append(e.get("stun", 0) + e.get("hp", 0) * 16 + e.get("pno", 0) * 1024)
 		elif e["kind"] == "wolf" or e["kind"] == "shadow":
 			k.append(e["cell"].x * 64 + e["cell"].y)
 			k.append(e["layer"] + int(e.get("mirror", false)) * 2 + e.get("stun", 0) * 4 + e.get("hp", 0) * 16 + e.get("den", 0) * 256)
 		else:
+			k.append(e["cell"].x * 64 + e["cell"].y)
 			k.append(e["facing"] * 100 + (turn + e["phase"]) % e["period"] + e.get("hp", 0) * 1000)
 	return k
 
@@ -655,6 +657,7 @@ func move(dir: int, _view := -1) -> bool:
 ## 1マス歩く（氷なら滑り続ける）。
 func _step_hero(dir: int, layer: int) -> void:
 	var from := hero
+	var from_layer := hero_layer
 	var z0 := hero_z()
 	var to: Vector2i = hero + DIRS[dir]
 	hero = to
@@ -668,7 +671,8 @@ func _step_hero(dir: int, layer: int) -> void:
 	elif z1 < z0:
 		kind = "drop"
 	events.append({"t": "hero", "from": from, "to": to, "kind": kind, "z0": z0, "z1": z1})
-	_leave(from)
+	if from_layer == 0:
+		_leave(from)  # 上の浮き足場から離れても、下の床は崩れない
 	_arrive(dir, true)
 
 func _push_crate(dir: int, push: Dictionary) -> void:
@@ -744,6 +748,16 @@ func drop(dir: int, _view := -1) -> bool:
 	_end_turn()
 	return true
 
+## ぬしが移る先：k 番から順に見て、主人公・鉄球・ほかの敵のいない所の番号（どこもふさがっていれば k 番）。
+## 逃げた先に主人公が立っていて、いきなりやられるのをなくす（2026-12-24）。
+func _free_spot(cells: Array, k: int, from: Vector2i) -> int:
+	for n in cells.size():
+		var j := (k + n) % cells.size()
+		var c: Vector2i = cells[j]
+		if c != from and not (c == hero and hero_layer == 0) and not _ball_at(c, 0) and enemy_at(c, 0) < 0:
+			return j
+	return k
+
 ## 鉄球 b が敵 i に当たった（上から）。ボスは hp が減って、鉄球は手元へはね返る。大イノシシは目を覚まして反対へ走る。
 func _ball_hits(i: int, b: Vector3i) -> void:
 	var e: Dictionary = enemies[i]
@@ -753,8 +767,9 @@ func _ball_hits(i: int, b: Vector3i) -> void:
 		e["stun"] = 0
 		if e.has("dens"):
 			var den_from: Vector2i = e["cell"]
-			var den_to: Vector2i = e["dens"][e["den"]]
-			e["den"] = (e["den"] + 1) % e["dens"].size()
+			var dn := _free_spot(e["dens"], e["den"], den_from)
+			var den_to: Vector2i = e["dens"][dn]
+			e["den"] = (dn + 1) % e["dens"].size()
 			e["cell"] = den_to
 			e["layer"] = 0
 			events.append({"t": "enemy", "i": i, "from": den_from, "to": den_to, "z0": floor_height(den_from, 0), "z1": floor_height(den_to, 0)})
@@ -766,7 +781,7 @@ func _ball_hits(i: int, b: Vector3i) -> void:
 			var p_from: Vector2i = e["cell"]
 			var p_layer: int = e["layer"]
 			var p_z0 := floor_height(p_from, p_layer)
-			e["pno"] = (e["pno"] + 1) % e["paths"].size()
+			e["pno"] = _free_spot(e["paths"].map(func(pth): return pth[0]), (e["pno"] + 1) % e["paths"].size(), p_from)
 			e["path"] = e["paths"][e["pno"]]
 			e["idx"] = 0
 			e["step"] = 1
@@ -780,7 +795,7 @@ func _ball_hits(i: int, b: Vector3i) -> void:
 			e["period"] = maxi(1, e["period"] - 1)
 			if e.has("towers"):
 				var from: Vector2i = e["cell"]
-				e["tower"] = (e["tower"] + 1) % e["towers"].size()
+				e["tower"] = _free_spot(e["towers"], (e["tower"] + 1) % e["towers"].size(), from)
 				var to: Vector2i = e["towers"][e["tower"]]
 				e["cell"] = to
 				events.append({"t": "enemy", "i": i, "from": from, "to": to, "z0": floor_height(from, 0), "z1": floor_height(to, 0)})
@@ -940,6 +955,7 @@ func act(action: String, dir: int, view := -1) -> bool:
 func _leave(from: Vector2i) -> void:
 	if _crumbles.has(from) and not crumbled.has(from) and not (from == hero):
 		crumbled[from] = true
+		crates.erase(from)  # 上に積んだ箱もいっしょに落ちる
 		events.append({"t": "crumble", "cell": from})
 
 ## 着いた所の効果。chain が true ならワープ・ジャンプ台・氷を使う（使った先ではもう使わない。氷は続けて滑る）。

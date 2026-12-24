@@ -72,6 +72,7 @@ const MAX_UNDO := 40
 var _undo_stack: Array = []
 var _dirty := false
 var _solver_note := ""
+var _job := SolverJob.new()  ## 最短の計算（別のスレッド）
 var _solver_warn := false
 # ダブルクリックの1回目で変えた分を戻すため
 var _before := {}
@@ -647,6 +648,7 @@ func _push_undo_snap(snap: Dictionary) -> void:
 func undo() -> bool:
 	if _undo_stack.is_empty() or _settings.visible or _warning.visible or _confirm_exit.visible:
 		return false
+	_job.cancel()
 	edit.d = _undo_stack.pop_back()
 	_before = {}
 	selected = mini(selected, edit.d["entities"].size() - 1)
@@ -661,7 +663,11 @@ func undo() -> bool:
 	Sfx.play("ui_close")
 	return true
 
+func _exit_tree() -> void:
+	_job.cancel()
+
 func _changed() -> void:
+	_job.cancel()
 	tested = false
 	edit.d["best"] = 0
 	edit.d.erase("solution")
@@ -864,6 +870,10 @@ func _hover_text() -> String:
 	return where + "　クリック「%s」を置く　右クリック 消す" % tool_name
 
 func _process(_delta: float) -> void:
+	if _job.running():
+		var r := _job.poll()
+		if not r.is_empty():
+			_solved(r)
 	if not visible or board == null or board.state == null or edit == null:
 		return
 	var at := get_viewport().get_mouse_position() / StackCamera.PIXEL_SCALE
@@ -900,7 +910,13 @@ func _check_solver() -> void:
 	if edit.problem() != "":
 		Sfx.play("miss")
 		return
-	var r := PuzzleSolver.solve(edit.stage(), 80000)
+	_job.start(edit.stage(), 80000)
+	_solver_note = "最短を計算中…"
+	_solver_warn = false
+	_refresh()
+
+## 最短の計算が終わった。
+func _solved(r: Dictionary) -> void:
 	if r["turns"] >= 0:
 		_solver_note = "最短 %d手（目標 %d）" % [int(r["turns"]), int(edit.d["par"])]
 		_solver_warn = false
@@ -940,6 +956,8 @@ func on_cleared(turns: int, sol := []) -> void:
 
 func _save() -> void:
 	_dirty = false
+	if custom_id != "" and not CustomStages.same_play(CustomStages.load_dict(custom_id), edit.d):
+		progress.best.erase("custom/" + custom_id)  # 中身を変えたら、前の形での自己ベストは消す
 	custom_id = CustomStages.save(edit.d, custom_id)
 	saved.emit()
 

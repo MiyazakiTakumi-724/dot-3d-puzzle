@@ -59,9 +59,9 @@ func test_shards_and_hidden():
 
 func test_flags():
 	var p := Progress.new()
-	p.flags["combo"] = true
+	p.flags["borrowed"] = true
 	p.flags["made"] = true
-	assert_eq(Achievements.earned(p), ["COMBO", "MAKER"])
+	assert_eq(Achievements.earned(p), ["BORROWED", "MAKER"])
 
 ## 全部やれば、すべて取れる（取れない実績を作らない）
 func test_all_can_be_earned():
@@ -73,7 +73,13 @@ func test_all_can_be_earned():
 		p.shards[id] = true
 	for id in Codex.ENTRIES:
 		p.seen[id] = true
-	p.flags["combo"] = true
+	for id in Regions.all_ids():
+		p.challenges[id] = true
+	for id in Regions.TRIALS:
+		p.best[id] = 99
+	for c in Marathon.courses():
+		p.runs[c["id"]] = {"turns": 200, "miss": 0}
+	p.flags["borrowed"] = true
 	p.flags["made"] = true
 	assert_eq(Achievements.earned(p).size(), Achievements.LIST.size())
 

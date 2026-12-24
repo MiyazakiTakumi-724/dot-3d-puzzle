@@ -28,6 +28,13 @@ static func camera_sensitivity_scale(level: int) -> float:
 var flags := {}
 ## 記憶のかけらを取ったステージ（id -> true）
 var shards := {}
+## 達成した挑戦（id -> true。Challenges）・勝ち抜きの記録（コース -> {turns, miss}。Marathon）・使う鉄球の見た目（Extras.BALLS）
+var challenges := {}
+var runs := {}
+var ball := "ball_1"
+## 遊んだ記録：ターン・鉄球を落とした数・倒した敵・クリア・失敗・時間（秒）
+const STAT_KEYS := ["turns", "drops", "kills", "clears", "fails", "secs"]
+var stats := {}
 ## キーの割り当て（2026-11-29、#195）
 var keys := KeyBinds.new()
 
@@ -50,7 +57,7 @@ static func _read(path: String) -> Dictionary:
 	return json.data
 
 ## 書いている途中で止まっても記録が消えないように、別のファイルに書いてから入れかえる。1つ前は .bak に残す。
-static func _write(path: String, d: Dictionary) -> void:
+static func write_json(path: String, d: Dictionary, keep_bak := true) -> void:
 	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
 		return
@@ -59,7 +66,7 @@ static func _write(path: String, d: Dictionary) -> void:
 	f.close()
 	if not ok:
 		return
-	if not _read(path).is_empty():
+	if keep_bak and not _read(path).is_empty():
 		DirAccess.rename_absolute(path, path + ".bak")
 	DirAccess.rename_absolute(path + ".tmp", path)
 
@@ -69,6 +76,10 @@ func load_file(path := PATH) -> void:
 	flags = {}
 	shards = {}
 	achieved = {}
+	challenges = {}
+	runs = {}
+	stats = {}
+	ball = "ball_1"
 	var d := _read(path)
 	if d.is_empty():
 		d = _read(path + ".bak")
@@ -82,6 +93,16 @@ func load_file(path := PATH) -> void:
 		shards[k] = true
 	for k in d.get("achieved", []):
 		achieved[k] = true
+	for k in d.get("challenges", []):
+		challenges[k] = true
+	for k in d.get("runs", {}):
+		var r = d["runs"][k]
+		if r is Dictionary:
+			runs[k] = {"turns": int(r.get("turns", 0)), "miss": int(r.get("miss", 0))}
+	for k in STAT_KEYS:
+		if d.get("stats", {}).has(k):
+			stats[k] = float(d["stats"][k])
+	ball = str(d.get("ball", "ball_1"))
 	# 2026-12-24 より前の記録は、設定も同じファイルに入っている
 	var c := _read(settings_path(path))
 	if c.is_empty():
@@ -97,13 +118,17 @@ func load_file(path := PATH) -> void:
 		keys.load_dict(kd)
 
 func save_file(path := PATH) -> void:
-	_write(path, {"best": best, "seen": seen.keys(), "flags": flags.keys(), "shards": shards.keys(), "achieved": achieved.keys()})
-	_write(settings_path(path), {"sfx": sfx, "bgm": bgm, "fullscreen": fullscreen, "anim_speed": anim_speed,
+	write_json(path, {"best": best, "seen": seen.keys(), "flags": flags.keys(), "shards": shards.keys(), "achieved": achieved.keys(),
+		"challenges": challenges.keys(), "runs": runs, "stats": stats, "ball": ball})
+	write_json(settings_path(path), {"sfx": sfx, "bgm": bgm, "fullscreen": fullscreen, "anim_speed": anim_speed,
 		"gfx_quality": gfx_quality, "cam_sens": cam_sens, "keys": keys.to_dict()})
 
 ## ステージに出てくるもののうち、まだ図鑑にないもの。
 func new_kinds(kinds: Array) -> Array:
 	return kinds.filter(func(k): return not seen.has(k))
+
+func add_stat(key: String, n := 1.0) -> void:
+	stats[key] = float(stats.get(key, 0.0)) + n
 
 ## 図鑑に入れる。新しく入ったものがあれば true。
 func mark_seen(kinds: Array) -> bool:

@@ -46,3 +46,26 @@ SPECS = {
  'h5a': S(12, D, 'tower', (18, 24), shadow, mshadow, crate, trees=5),
  '50': S(15, D, 'tower', (26, 36), e('shadow', boss=True, hp=3), trees=6, max=90000, acts=3),
 }
+# 試練の箱庭（2026-12-24、やりこみ用）。本編では一緒に出ない仕掛けと敵を組み合わせる
+SPECS.update({
+ 't01': S(8, D, 'grass', (13, 18), e('slime', _len=5), e('boar'), e('spring'), trees=3),
+ 't02': S(8, D, 'grass', (13, 19), e('slime', _len=5), e('slime', _len=4), e('slope', _n=2), it('spare'), trees=2),
+ 't03': S(8, G, 'hill', (13, 19), e('boar'), pl('a'), gt('a'), crate, trees=3),
+ 't04': S(9, D, 'hill', (14, 20), e('archer'), e('boar'), e('crumble', _n=2), trees=3),
+ 't05': S(9, G, 'hill', (14, 20), e('ice', _n=8), e('slime', _len=5), pl('a'), lf('a'), trees=3),
+ 't06': S(9, D, 'hill', (14, 20), e('magnet'), e('slime', _len=5), e('boar'), trees=3),
+ 't07': S(9, D, 'mist', (14, 20), wolf, e('boar'), e('teleport'), trees=4),
+ 't08': S(9, D, 'mist', (14, 20), wolf, e('slope', _n=2), e('spring'), trees=4),
+ 't09': S(10, G, 'mist', (15, 21), wolf, e('slime', _len=6), it('rope'), pl('a'), gt('a'), trees=4),
+ 't10': S(10, D, 'mist', (15, 22), wolf, e('archer'), e('crumble', _n=3), trees=4),
+ 't11': S(9, D, 'lava', (14, 20), e('turtle', _len=6), e('boar'), e('spring'), trees=3, water=2),
+ 't12': S(10, D, 'lava', (15, 21), e('turtle', _len=7), e('archer'), crate, trees=3, water=2),
+ 't13': S(10, G, 'lava', (15, 21), e('turtle', _len=6), e('ice', _n=8), pl('a'), gt('a'), trees=3, water=2),
+ 't14': S(10, D, 'lava', (15, 22), e('turtle', _len=7), wolf, e('magnet'), trees=4, water=2),
+ 't15': S(9, D, 'tower', (14, 20), shadow, e('boar'), trees=4),
+ 't16': S(10, G, 'tower', (15, 21), mshadow, e('ice', _n=8), crate, trees=4),
+ 't17': S(10, D, 'tower', (15, 22), shadow, e('slope', _n=2), e('magnet'), trees=4),
+ 't18': S(10, D, 'tower', (16, 23), shadow, e('turtle', _len=6), trees=4),
+ 't19': S(11, G, 'tower', (17, 24), mshadow, wolf, pl('a'), gt('a'), pl('b'), lf('b'), trees=5),
+ 't20': S(11, D, 'tower', (18, 26), shadow, mshadow, e('archer'), e('spring'), trees=5),
+})

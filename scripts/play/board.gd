@@ -9,15 +9,16 @@ signal finished(result: int)  ## クリア・やられた・ターン切れ（�
 signal blocked(reason: String)
 ## ほめ言葉（1手で2体以上倒した。#095）
 signal praised(text: String)
-## 鉄球1つで敵を2体以上倒した（実績 COMBO。2026-12-24）
-signal combo
+## 1手進んだ（遊んだ記録を数える。起きたことは state.events）
+signal acted(action: String)
 
 const OFFSET := Vector2i(1, 1)  ## 地図のまわりに1マスの島の外を足す（ふちの柱が断面になるように）
 const STEP_TIME := 0.17  ## 1歩の動きの時間（秒）
 const SHOT_TIME := 0.3
 const MAX_H := 9
 const OUTLINE := Color(0.09, 0.07, 0.12)
-const HERO_BALL := "ball_1"
+## 鉄球の見た目（Extras.BALLS で選んだもの。main が入れる）
+static var hero_ball := "ball_1"
 ## 当たった瞬間に動きを止める時間（秒。2026-11-29、桜井さんの原則 #003・#047。ターン制なので短く）
 const HIT_STOP := 0.07
 const HIT_STOP_BOSS := 0.12
@@ -78,6 +79,7 @@ const BOSS_SCALE := 1.45
 static var speed_scale := 1.0
 ## グラフィック品質（1 リッチ演出・影 / 0 ふつう）
 static var rich_graphics := true
+## はじめからここまでの手（PuzzleSolver.encode の形）。戻すための局面（history）にも、その時までの手を付けておく（"log"）
 var move_log: Array = []
 var _occluder_tex: Texture2D
 var _fx_t := 0.0
@@ -139,11 +141,10 @@ func restart(keep_history := true) -> void:
 	if keep_history and state != null and state.stage == stage and (state.turn > 0 or not history.is_empty()):
 		prev_history = history.duplicate()
 		if state.turn > 0:
-			prev_history.append(state.clone())
+			prev_history.append(_with_log(state.clone()))
 	state = PuzzleState.create(stage)
 	history = prev_history
-	if not keep_history:
-		move_log.clear()
+	move_log = []
 	_queued.clear()
 	_stop_t = 0.0
 	selected.clear()
@@ -157,8 +158,7 @@ func undo() -> bool:
 	if history.is_empty():
 		return false
 	state = history.pop_back()
-	if not move_log.is_empty():
-		move_log.pop_back()
+	move_log = state.get_meta("log", []).duplicate()
 	_queued.clear()
 	_stop_t = 0.0
 	_pending_finish = -1
@@ -583,7 +583,7 @@ func _build_actors() -> void:
 			_ghost(s, _actors_root)
 
 func _add_ball_sprite() -> StackSprite:
-	var b := _actor(HeroModel.ball_model(HERO_BALL), 3)
+	var b := _actor(HeroModel.ball_model(hero_ball), 3)
 	b.shadow_radius = 3.0
 	b.sort_radius = 3.8
 	b.sort_map = map
@@ -629,10 +629,10 @@ func _actor(model: VoxelModel, bias: int) -> StackSprite:
 	return s
 
 func _hero_model(pose: String) -> VoxelModel:
-	return HeroModel.build(HERO_BALL if state.has_ball else "", "", pose)
+	return HeroModel.build(hero_ball if state.has_ball else "", "", pose)
 
 static func warm_models() -> void:
-	for held in [HERO_BALL, ""]:
+	for held in [hero_ball, ""]:
 		for pose in HeroModel.ANY_POSES + ["release", "climb", "push"]:
 			HeroModel.build(held, "", pose).atlas()
 	HeroModel.build("", "", "down").atlas()
@@ -925,11 +925,17 @@ func try_action(action: String, dir: int) -> bool:
 		else:
 			_bump(dir)
 		return false
-	history.append(before)
+	history.append(_with_log(before))
 	move_log.append(PuzzleSolver.encode(action, dir))
 	_start_anim(before)
+	acted.emit(action)
 	changed.emit()
 	return true
+
+## 戻したときに手の記録も戻せるように、局面に今までの手を付ける。
+func _with_log(s: PuzzleState) -> PuzzleState:
+	s.set_meta("log", move_log.duplicate())
+	return s
 
 ## 歩けない向きへ押した：コツンと押し返され、はじめの何回かは理由を出す（#104 ノーリアクションをなくす）。
 func _bump(dir: int) -> void:
@@ -1371,7 +1377,6 @@ func _burst(hit: bool) -> void:
 		_stop_t = (HIT_STOP_BOSS if boss or boss_killed or kills > 1 else HIT_STOP) * mul * speed_scale
 	if kills >= 2:
 		praised.emit("まとめて倒した！")
-		combo.emit()
 
 func _spawn_dust(c: Vector2i, h: int, levels: int, col: Color) -> void:
 	var dust := ImpactDust.new()

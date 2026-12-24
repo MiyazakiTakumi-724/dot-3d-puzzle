@@ -60,6 +60,9 @@ const ITEMS := ["ladder", "rope", "spare"]
 const TRIGGERS := ["plate", "crystal"]
 const TARGETS := ["gate", "lift", "magnet"]
 
+## 書いていないときの値（CustomStages.same_play が比べるのに使う）
+const PLAY_DEFAULTS := {"entities": [], "objectives": ["goal"], "start_ladders": 0, "start_ropes": 0, "start_dir": "S", "hero_ball": true}
+
 var d := {}
 
 static func blank(n := 7) -> StageEdit:

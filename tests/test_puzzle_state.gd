@@ -435,3 +435,41 @@ func test_softlock_hint_detects_no_moves_and_lost_attack_means():
 	var p3 := _state(["30"], ["@."], [], {"hero_ball": false})
 	assert_true(p3.move(E))
 	assert_eq(p3.softlock_hint(), "動ける手がなくなった")
+
+# ---- 2026-12-24 のデバッグ ----
+
+func test_key_tells_layer_and_step_apart():
+	var p := _state(["000", "000"], ["@..", "..G"], [{"type": "slime", "path": [[1, 1], [2, 1]]}])
+	var q := p.clone()
+	p.enemies[0]["step"] = -1
+	p.enemies[0]["layer"] = 1
+	q.enemies[0]["step"] = 1
+	q.enemies[0]["layer"] = 0
+	assert_ne(p.key(), q.key())
+
+func test_ground_under_a_platform_does_not_crumble_when_leaving_the_platform():
+	var ents := [{"type": "platform", "cells": [[1, 0]], "h": 2}, {"type": "crumble", "cells": [[1, 0]]}]
+	var p := _state(["202"], ["@.G"], ents)
+	assert_true(p.move(E))
+	assert_eq(p.hero_layer, 1)
+	assert_true(p.move(E))
+	assert_false(p.is_crumbled(Vector2i(1, 0)))
+
+func test_crate_falls_with_a_crumbling_floor():
+	var p := _state(["1010"], ["@..G"], [{"type": "crumble", "cells": [[1, 0]]}, {"type": "crate", "cells": [[1, 0]]}])
+	assert_true(p.move(E))
+	assert_eq(p.hero, Vector2i(1, 0), "箱の上")
+	assert_true(p.move(E))
+	assert_true(p.is_crumbled(Vector2i(1, 0)))
+	assert_eq(p.crate_count(Vector2i(1, 0)), 0)
+
+func test_boss_does_not_jump_onto_the_hero():
+	var p := _state(["2222", "2000", "0000"], ["@...", "....", "...G"],
+		[{"type": "wolf", "cell": [1, 1], "boss": true, "hp": 3, "dens": [[1, 0], [3, 2]]}], {"objectives": ["defeat"]})
+	assert_true(p.move(E))  # 巣の1つ目に主人公がいる
+	assert_eq(p.hero, Vector2i(1, 0))
+	p.enemies[0]["cell"] = Vector2i(1, 1)
+	p.enemies[0]["layer"] = 0
+	assert_true(p.drop(S))
+	assert_ne(p.result, PuzzleState.Result.DEAD, "主人公の上には移らない")
+	assert_eq(p.enemies[0]["cell"], Vector2i(3, 2))

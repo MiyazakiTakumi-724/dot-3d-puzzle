@@ -7,6 +7,7 @@ extends CanvasLayer
 ## 右上の3行目は、次の星の線（Progress.star_goal）。クリアの星は1つずつ出る。窓のボタンはキーとパッドでも選べる（focusable）。
 
 signal next_pressed
+signal run_again_pressed  ## 勝ち抜きをはじめからもう一度
 signal retry_pressed
 signal undo_pressed
 signal menu_pressed
@@ -81,6 +82,12 @@ var _panel_text: Label
 ## クリアの窓に出す、瞳の記憶（新しく記憶のかけらを持ち帰ったとき）
 var _panel_memory: Label
 var _panel_buttons: HFlowContainer
+## 挑戦（Challenges）：遊んでいる間の1行（左上の3行目）と、クリアの窓の1行
+var _challenge: Label
+var _panel_challenge: Label
+var _challenge_text := ""
+## 勝ち抜き：右上に出すのこりの回数など
+var _run_text := ""
 var _panel_t := 0.0
 
 func _ready() -> void:
@@ -91,6 +98,8 @@ func _ready() -> void:
 	add_child(root)
 	_title = _label(root, Vector2(6, 4), true)
 	_goal = _label(root, Vector2(6, 19))
+	_challenge = _label(root, Vector2(6, 31))
+	_challenge.visible = false
 	_items = _label(root, Vector2(164, 43))
 	_items.size = Vector2(150, 12)
 	_items.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -259,6 +268,10 @@ func _build_panel(root: Control) -> void:
 	_panel_text = UiText.label()
 	_panel_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_panel_text)
+	_panel_challenge = UiText.label()
+	_panel_challenge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_panel_challenge.visible = false
+	v.add_child(_panel_challenge)
 	_panel_memory = UiText.label()
 	_panel_memory.custom_minimum_size = Vector2(230, 0)
 	_panel_memory.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
@@ -333,8 +346,10 @@ func _refresh_tips() -> void:
 
 func top_clearance(on_right: bool) -> float:
 	var h := 34.0
+	if not on_right and _challenge.visible:
+		h = maxf(h, 46.0)
 	if not on_right and (_hint_button.visible or _demo_button.visible):
-		h = maxf(h, 48.0)
+		h = maxf(h, _help_row.position.y + 15.0)
 	if on_right and _items.text != "":
 		h = maxf(h, minf(70.0, 44.0 + float(_items.text.split("\n").size()) * 11.0))
 	return h
@@ -349,6 +364,8 @@ func show_stage(number: String, s: StageData, show_points: bool, shard_status :=
 	_hint_text = s.hint
 	set_hint_ready(false)
 	_controls = help_text(s)
+	set_challenge("")
+	set_run("")
 	hide_panel()
 	hide_info()
 	set_aim_tip("")
@@ -414,11 +431,35 @@ func show_demo(i: int, n: int) -> void:
 ## お手本が終わった窓：やってみる（はじめから）か、もう一度見るか。
 func show_demo_end() -> void:
 	_panel_memory.visible = false
+	_panel_challenge.visible = false
 	_panel_title.text = "お手本おわり"
 	_panel_title.modulate = GOLD
 	_panel_stars.text = ""
 	_panel_text.text = "こんどは自分でやってみよう"
 	_set_buttons([["やってみる（%s）" % _accept_key(), retry_pressed], ["もう一度見る", demo_pressed], ["選ぶ画面（%s）" % _cancel_key(), menu_pressed]])
+	_open_panel()
+
+## 挑戦の1行（"" なら出さない）。broken はもう条件をやぶった、done は前に達成したことがある。
+func set_challenge(text: String, broken := false, done := false) -> void:
+	_challenge_text = text
+	_challenge.visible = text != ""
+	_challenge.text = "%s挑戦：%s%s" % ["◎" if done else "", text, "　×" if broken else ""]
+	_challenge.modulate = Color(0.72, 0.62, 0.6) if broken else (GOLD if done else Color(0.75, 0.9, 1.0))
+	_help_row.position.y = 44.0 if text != "" else 33.0
+
+## 勝ち抜きの右上の行（のこりの回数と合計ターン。"" なら出さない）。
+func set_run(text: String) -> void:
+	_run_text = text
+
+## 勝ち抜きのおわりの窓（title と本文、もう一度のボタンと一覧へのボタン）。
+func show_run_end(title: String, text: String, good: bool) -> void:
+	_panel_memory.visible = false
+	_panel_challenge.visible = false
+	_panel_title.text = title
+	_panel_title.modulate = GOLD if good else Color(1, 0.55, 0.5)
+	_panel_stars.text = ""
+	_panel_text.text = text
+	_set_buttons([["もう一度挑む", run_again_pressed], ["一覧へ（%s）" % _cancel_key(), menu_pressed]])
 	_open_panel()
 
 ## 主人公の頭の上に、歩けない理由を少しの間出す（#104）。pos は画面の文字の層での位置。
@@ -449,13 +490,17 @@ func praise(text: String) -> void:
 
 ## 実績が取れた知らせ。
 func achieved(title: String) -> void:
-	_toast_queue.append(title)
+	_toast_queue.append("実績　%s" % title)
+
+## 新しく開いたもの（試練の箱庭・鉄球の見た目）の知らせ。
+func notice(text: String) -> void:
+	_toast_queue.append(text)
 
 func _step_toast(delta: float) -> void:
 	if _toast_t < 0.0:
 		if _toast_queue.is_empty():
 			return
-		_toast.text = "実績　%s" % _toast_queue.pop_front()
+		_toast.text = _toast_queue.pop_front()
 		_toast.visible = true
 		_toast.reset_size()
 		_toast.position.x = roundf((320.0 - _toast.size.x) * 0.5)
@@ -529,6 +574,8 @@ func update_state(st: PuzzleState) -> void:
 	_best.text = star_line(st)
 	_best.modulate = GOLD if (not st.shard_got and st.stage.best > 0 and Progress.star_goal(st.turn, st.stage.best, st.stage.par).x > 0) else DIM
 	var items := PackedStringArray()
+	if _run_text != "":
+		items.append(_run_text)
 	if st.balls_held > 1:
 		items.append("鉄球 ×%d" % st.balls_held)
 	elif not st.has_ball:
@@ -561,7 +608,7 @@ static func star_line(st: PuzzleState) -> String:
 
 ## memory：下に足す言葉（新しく持ち帰った記憶のかけらの記憶など。なければ ""）。
 ## shard_clear が true のとき（かけら回収でクリア）は星の評価を表示しない。
-func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool, memory := "", next_text := "次のステージへ", shard_clear := false, show_stars := true) -> void:
+func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next: bool, memory := "", next_text := "次のステージへ", shard_clear := false, show_stars := true, can_retry := true) -> void:
 	_panel_title.text = "クリア！"
 	_panel_title.modulate = GOLD
 	var with_stars := show_stars and not shard_clear
@@ -587,14 +634,31 @@ func show_clear(turns: int, s: StageData, stars: int, new_record: bool, has_next
 	_panel_text.text = "\n".join(lines)
 	_panel_memory.visible = memory != ""
 	_panel_memory.text = memory
+	_panel_challenge.visible = false
 	_set_buttons([[next_text + "（%s）" % _accept_key(), next_pressed] if has_next else [menu_label + "（%s）" % _accept_key(), menu_pressed],
-		["もう一度（%s）" % _retry_key(), retry_pressed]])
+		["もう一度（%s）" % _retry_key(), retry_pressed]] if can_retry else [[next_text + "（%s）" % _accept_key(), next_pressed]])
 	_open_panel()
 	_best_stamp.visible = false
 	_best_stamp.set_meta("show", with_stars and turns <= s.best and s.best > 0)
 
-func show_fail(reason: String) -> void:
+## クリアの窓に挑戦の行を足す。got は今回達成した、had は前から達成していた。
+func show_clear_challenge(text: String, got: bool, had: bool) -> void:
+	_panel_challenge.visible = text != ""
+	if got:
+		_panel_challenge.text = "◎ 挑戦を達成！　%s" % text if not had else "◎ 挑戦　%s" % text
+	else:
+		_panel_challenge.text = ("◎ 挑戦　%s（達成ずみ）" if had else "挑戦　%s") % text
+	_panel_challenge.modulate = GOLD if got else Color(0.75, 0.9, 1.0)
+
+## クリアの窓の下の言葉を替える（ためしたあとの最短の計算が終わったとき）。
+func set_clear_note(text: String) -> void:
+	_panel_memory.visible = text != ""
+	_panel_memory.text = text
+
+## run_left が 0 以上なら勝ち抜きの途中（のこり run_left 回。戻す・ヒントは出さない）。
+func show_fail(reason: String, run_left := -1) -> void:
 	_panel_memory.visible = false
+	_panel_challenge.visible = false
 	_panel_title.modulate = Color(1, 0.55, 0.5)
 	_panel_stars.text = ""
 	match reason:
@@ -607,9 +671,17 @@ func show_fail(reason: String) -> void:
 		"trapped":
 			_panel_title.text = "やられた…"
 			_panel_text.text = "閉じた門に挟まれた"
+		"give_up":
+			_panel_title.text = "やり直し"
+			_panel_text.text = "この面をはじめから"
 		_:
 			_panel_title.text = "ターン切れ"
 			_panel_text.text = "目標のターン数を使い切った"
+	if run_left >= 0:
+		_panel_text.text += "\nあと%d回失敗すると、おわり" % run_left
+		_set_buttons([["もう一度（%s）" % _accept_key(), retry_pressed], ["やめる（%s）" % _cancel_key(), menu_pressed]])
+		_open_panel()
+		return
 	var buttons := [["1手戻す（%s）" % _undo_key(), undo_pressed], ["やり直す（%s）" % _retry_key(), retry_pressed]]
 	if _hint_ready:
 		buttons.append(["ヒント（%s）" % _hint_key(), hint_pressed])

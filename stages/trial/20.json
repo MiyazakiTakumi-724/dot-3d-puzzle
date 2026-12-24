@@ -1,0 +1,36 @@
+{
+  "name": "闇の箱庭",
+  "points": "影は2つ。片方は、逆の向きに歩く。",
+  "hint": "射手に影を1体倒してもらう。射手はそのあとで。",
+  "objectives": ["defeat"],
+  "par": 23,
+  "best": 18,
+  "theme": "tower",
+  "hero_ball": true,
+  "start_dir": "S",
+  "heights": [
+    "....2..",
+    "1123300",
+    "1223000",
+    "1123222",
+    ".1232.2",
+    "....2..",
+    "......."
+  ],
+  "objects": [
+    "....T..",
+    "..T....",
+    ".T.@...",
+    ".......",
+    ".T.....",
+    ".......",
+    "......."
+  ],
+  "entities": [
+    {"type": "shadow", "cell": [3, 1]},
+    {"type": "shadow", "mirror": true, "cell": [3, 4]},
+    {"type": "archer", "cell": [2, 4], "dir": "N", "period": 2, "phase": 1},
+    {"type": "spring", "cell": [1, 1]}
+  ],
+  "solution": ["drop:W", "W", "drop:S", "S", "W", "W", "N", "N", "E", "S", "S", "S", "drop:W", "W", "N", "E", "E", "drop:N"]
+}

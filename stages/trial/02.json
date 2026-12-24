@@ -1,0 +1,36 @@
+{
+  "name": "坂の下の二匹",
+  "points": "鉄球は2つ。坂の上から落とすと、下まで転がる。",
+  "hint": "1体目は、段を降りながら。2体目の前に、予備の鉄球を拾っておく。",
+  "objectives": ["defeat"],
+  "par": 18,
+  "best": 14,
+  "theme": "grass",
+  "hero_ball": true,
+  "start_dir": "S",
+  "heights": [
+    "....1..",
+    "..20111",
+    ".020113",
+    ".00011.",
+    "000000.",
+    "300....",
+    "......."
+  ],
+  "objects": [
+    "....T..",
+    "..@....",
+    "....T..",
+    ".......",
+    ".....R.",
+    ".T.....",
+    "......."
+  ],
+  "entities": [
+    {"type": "slime", "path": [[2, 4], [1, 4], [1, 3], [1, 2]], "start": 1, "mode": "pingpong"},
+    {"type": "slime", "path": [[6, 1], [5, 1], [4, 1], [3, 1], [3, 2]], "start": 2, "mode": "pingpong"},
+    {"type": "slope", "cells": [[3, 2], [3, 3]], "dir": 2},
+    {"type": "item", "kind": "spare", "cell": [2, 3]}
+  ],
+  "solution": ["drop:S", "S", "drop:W", "S", "S", "E", "E", "N", "E", "N", "N", "drop:W", "W", "drop:W"]
+}

@@ -17,7 +17,11 @@ var menus: PuzzleMenus
 var editor: StageEditor
 ## BGM（画面の確認と headless では作らない）
 var bgm: Bgm
-## 遊び方："" は本編、"edit" は作る画面、"test" は作ったステージをためす、"custom" はカスタムのステージを遊ぶ
+## 勝ち抜き（mode が "run" の間）と、挑戦の途中の数え（Challenges.tally）
+var run: Marathon
+## 「もう一度 R で失敗にしてやり直す」と出したか
+var _run_give_up := false
+## 遊び方："" は本編（試練の箱庭も）、"run" は勝ち抜き、"edit" は作る画面、"test" は作ったステージをためす、"custom" はカスタムのステージを遊ぶ
 var mode := ""
 var custom_id := ""
 var progress := Progress.new()
@@ -34,6 +38,10 @@ var _demo_moves: Array = []
 var _demo_i := 0
 var _demo_wait := 0.0
 const DEMO_STEP := 0.45
+## ためしてクリアしたあと、もっと短い道がないかを調べる計算（別のスレッド）と、窓に出している言葉・ターン数
+var _job := SolverJob.new()
+var _job_note := ""
+var _job_turns := 0
 ## パッド：左スティックを倒したか（1回倒すと1歩）・LT を押しているか（向きだけ）・RT を押したか（近く／全体）
 var _stick_dir := Vector2.ZERO
 var _pad_face := false
@@ -103,6 +111,7 @@ func _ready() -> void:
 	hud.retry_pressed.connect(_retry)
 	hud.undo_pressed.connect(_undo)
 	hud.menu_pressed.connect(_to_menu)
+	hud.run_again_pressed.connect(func(): start_run(run.id))
 	hud.hint_pressed.connect(func(): hud.toggle_info("hint"))
 	hud.demo_pressed.connect(start_demo)
 	hud.controls_pressed.connect(func(): hud.toggle_info("controls"))
@@ -110,9 +119,9 @@ func _ready() -> void:
 	hud.cam_left_pressed.connect(func(): _turn_camera(1.0))
 	hud.cam_right_pressed.connect(func(): _turn_camera(-1.0))
 	board.blocked.connect(func(why: String): hud.say(why, board.hero_hud_pos()))
-	board.combo.connect(func(): progress.flags["combo"] = true)
+	board.acted.connect(_count_action)
 	board.praised.connect(func(t: String): hud.praise(t); Sfx.play("skill"))
-	stage_ids = Regions.all_ids()
+	stage_ids = Regions.all_ids() + Regions.TRIALS
 	if not _screenshot_mode():
 		progress.load_file()
 		steam.start(SteamLink.singleton(), SteamLink.app_id())
@@ -124,6 +133,8 @@ func _ready() -> void:
 	add_child(menus)
 	menus.stage_chosen.connect(start_stage)
 	menus.custom_play.connect(play_custom)
+	menus.run_chosen.connect(start_run)
+	menus.ball_chosen.connect(_on_ball)
 	menus.custom_edit.connect(open_editor)
 	editor = StageEditor.new()
 	editor.progress = progress
@@ -136,6 +147,7 @@ func _ready() -> void:
 	editor.cam_turn.connect(_turn_camera)
 	menus.settings_changed.connect(_on_settings)
 	StackCamera.apply_pixel_scale(self)
+	PuzzleBoard.hero_ball = Extras.ball_in_use(progress)
 	PuzzleBoard.warm_models()
 	_on_settings(false)
 	if not progress.fullscreen:
@@ -240,8 +252,10 @@ func _sync_atmo() -> void:
 func _has_demo() -> bool:
 	return mode in ["", "custom"] and not board.stage.solution.is_empty()
 
-func start_stage(i: int) -> void:
-	mode = ""
+func start_stage(i: int, in_run := false) -> void:
+	mode = "run" if in_run else ""
+	if not in_run:
+		run = null
 	var id: String = stage_ids[i]
 	var s := StageData.load_file("res://stages/%s.json" % id)
 	var fresh := progress.new_kinds(s.kinds())
@@ -254,13 +268,17 @@ func start_stage(i: int) -> void:
 		progress.save_file()
 	# ポイントを初めに出す：新しいものが出るステージと、まだクリアしていないはじめの5面
 	var tutorial := i < 5 and not progress.cleared(id)
-	var show_pts := (not fresh.is_empty() or tutorial) and not _screenshot_mode()
+	var show_pts := (not fresh.is_empty() or tutorial) and not _screenshot_mode() and not in_run
 	_load_stage(i, show_pts and not intro_new)
 	if intro_new:
 		var msg := Memories.intro(r)
 		if show_pts and s.points != "":
 			msg += "\n\n【ポイント】" + s.points
 		hud.show_intro(Regions.LIST[r]["name"], msg)
+	if in_run:
+		hud.menu_label = "一覧へ"
+	_run_give_up = false
+	_show_challenge()
 	board.demo = false
 	camera.angle = -PI / 8  # 少し斜めから（向きが分かりやすい）
 	_cam_target = camera.angle
@@ -270,6 +288,68 @@ func start_stage(i: int) -> void:
 	set_zoom(false, true)
 	_music(Bgm.track_for(id, board.stage))
 	Sfx.play("ui_open")
+
+## 挑戦の1行：一度クリアした面で出す（はじめて遊ぶ間は、まず目標に集中してもらう）。
+func _show_challenge() -> void:
+	if mode == "run":
+		hud.set_run("のこり %s　%d/%d面" % ["♥".repeat(run.lives()) + "♡".repeat(run.misses), run.at + 1, run.stages.size()])
+		hud.update_state(board.state)
+		return
+	var c := Challenges.of(stage_ids[current]) if mode == "" else {}
+	if c.is_empty() or demo_on or not (progress.cleared(stage_ids[current]) or progress.challenges.has(stage_ids[current])):
+		hud.set_challenge("")
+		return
+	hud.set_challenge(Challenges.text(c), Challenges.broken(c, Challenges.tally(board.stage, board.move_log)), progress.challenges.has(stage_ids[current]))
+
+## 遊んだ記録（ターン・鉄球・倒した敵）と、実績の「敵の力を借りて」。お手本は数えない。
+func _count_action(action: String) -> void:
+	if demo_on or not mode in ["", "run", "custom"]:
+		return
+	progress.add_stat("turns")
+	if action == "drop":
+		progress.add_stat("drops")
+	for ev in board.state.events:
+		if ev["t"] == "enemy_die":
+			progress.add_stat("kills")
+			if ev["by"] == "shot" and mode != "custom":
+				progress.flags["borrowed"] = true
+
+## 勝ち抜きをはじめる。
+func start_run(course_id: String) -> void:
+	if Marathon.course(course_id).is_empty() or not Marathon.open(progress, Marathon.course(course_id)):
+		return
+	run = Marathon.begin(course_id)
+	start_stage(stage_ids.find(run.stage_id()), true)
+
+## 勝ち抜きで失敗した（やられた・ターン切れ・あきらめた）。
+func _run_miss(reason: String) -> void:
+	run.miss()
+	_show_challenge()
+	if run.over():
+		hud.show_run_end("勝ち抜き　おわり", "%s　%d面まで進んだ" % [Marathon.course(run.id)["name"], run.at], false)
+	else:
+		hud.show_fail(reason, run.lives())
+
+## 勝ち抜きで1面クリアした。最後の面なら記録する。
+func _run_clear(turns: int) -> void:
+	run.clear(turns)
+	if not run.done():
+		return
+	var old: Dictionary = progress.runs.get(run.id, {})
+	var fresh := run.record(progress)
+	var text := "%s　合計 %dターン・失敗 %d回" % [Marathon.course(run.id)["name"], run.turns, run.misses]
+	if fresh:
+		text += "\n記録を更新した！" if not old.is_empty() else "\nはじめて勝ち抜いた！"
+	elif not old.is_empty():
+		text += "\nこれまでの記録 %dターン・失敗 %d回" % [old["turns"], old["miss"]]
+	hud.show_run_end("勝ち抜いた！", text, true)
+
+func _on_ball(id: String) -> void:
+	progress.ball = id
+	PuzzleBoard.hero_ball = Extras.ball_in_use(progress)
+	board.refresh_graphics()
+	if not _screenshot_mode():
+		progress.save_file()
 
 ## はじめの画面（page：title・stages・codex・settings）。後ろで1面の箱庭を回す。
 func show_menu(page := "title") -> void:
@@ -285,6 +365,9 @@ func show_menu(page := "title") -> void:
 	board.marks = []
 	hud.visible = false
 	_stop_demo(false)
+	run = null
+	if not _screenshot_mode() and not progress.stats.is_empty():
+		progress.save_file()
 	menus.region = maxi(0, Regions.region_of(stage_ids[current]))
 	menus.open(page)
 	_sync_atmo()
@@ -302,8 +385,10 @@ func _check_achievements(quiet := false) -> void:
 			hud.achieved(Achievements.find(id)["name"])
 
 func _on_changed() -> void:
+	_show_challenge()
 	hud.update_state(board.state)
-	hud.set_can_undo(not board.history.is_empty())
+	hud.set_can_undo(not board.history.is_empty() and mode != "run")
+	_run_give_up = false
 	var sl_hint := ""
 	if not demo_on and mode != "edit" and board.state.result == PuzzleState.Result.PLAYING:
 		sl_hint = board.state.softlock_hint()
@@ -331,9 +416,10 @@ func _on_finished(result: int) -> void:
 			if not _screenshot_mode():
 				progress.save_file()
 			var note := "作った人の最短として記録した"
-			var solved := PuzzleSolver.solve(editor.edit.stage(), 50000)
-			if solved["turns"] > 0 and solved["turns"] < st.turn:
-				note += "\n（もっと短い %d手 の道がある）" % int(solved["turns"])
+			# もっと短い道があるかは、窓を出したまま別のスレッドで調べる（_step_job）
+			_job.start(editor.edit.stage(), 50000)
+			_job_note = note
+			_job_turns = st.turn
 			# ためすときは目標ターン数を 99 にしているので、作る画面の目標と、いま決まった最短で見せる
 			hud.show_clear(st.turn, editor.edit.stage(), 0, false, false, note, "次のステージへ", false, false)
 			return
@@ -345,22 +431,50 @@ func _on_finished(result: int) -> void:
 			hud.show_clear(st.turn, st.stage, Progress.stars(st.turn, st.stage.best, st.stage.par), rec, false)
 			return
 		var id: String = stage_ids[current]
+		var opened := Extras.opened(progress)
 		var record := progress.record(id, st.turn)
+		progress.add_stat("clears")
+		var challenge := Challenges.of(id)
+		var had := progress.challenges.has(id)
+		var got := Challenges.met(challenge, Challenges.tally(st.stage, board.move_log))
+		if got:
+			progress.challenges[id] = true
 		var memory := ""
 		if st.shard_got and not progress.shards.has(id) and not Regions.is_hidden(id):
 			progress.shards[id] = true
 			var r := Regions.region_of(id)
 			memory = "― 記憶のかけら ―\n" + Memories.scene(r, Regions.shard_count(progress, r))
+		if mode == "run":
+			_run_clear(st.turn)
+		for t in Extras.opened(progress):
+			if not opened.has(t):
+				hud.notice("%sが開いた" % t)
 		_check_achievements()
 		if not _screenshot_mode():
 			progress.save_file()
+		if mode == "run" and run.done():
+			return
 		var stars := Progress.stars(st.turn, st.stage.best, st.stage.par)
 		var shard_clear := st.shard_got
-		if id == Regions.last_id():
+		if mode == "run":
+			hud.show_clear(st.turn, st.stage, stars, record, true, memory, "次へ", shard_clear, true, false)
+		elif id == Regions.last_id():
 			# 最後のぬしを倒したら、終わりの言葉へ（2026-11-27 【提案】）
 			hud.show_clear(st.turn, st.stage, stars, record, true, memory, "つづき", shard_clear)
 		else:
-			hud.show_clear(st.turn, st.stage, stars, record, Regions.next_id(id) != "", memory, "次のステージへ", shard_clear)
+			var nxt := Regions.next_id(id)
+			hud.show_clear(st.turn, st.stage, stars, record, nxt != "" and Regions.unlocked(progress, nxt), memory, "次のステージへ", shard_clear)
+		if not challenge.is_empty() and mode == "":
+			hud.show_clear_challenge(Challenges.text(challenge), got, had)
+		return
+	if mode in ["", "run", "custom"]:
+		progress.add_stat("fails")
+	if mode == "run":
+		var was := st
+		if result == PuzzleState.Result.DEAD and not _screenshot_mode():
+			await get_tree().create_timer(0.7).timeout
+		if board.state == was and mode == "run":
+			_run_miss(st.dead_reason if result == PuzzleState.Result.DEAD else "turns")
 		return
 	help.fail()
 	hud.set_hint_ready(help.ready(), _has_demo())
@@ -374,13 +488,29 @@ func _on_finished(result: int) -> void:
 	else:
 		hud.show_fail("turns")
 
+func _step_job() -> void:
+	if not _job.running():
+		return
+	var r := _job.poll()
+	if not r.is_empty() and mode == "test" and hud.panel_open() and r["turns"] > 0 and r["turns"] < _job_turns:
+		hud.set_clear_note(_job_note + "\n（もっと短い %d手 の道がある）" % int(r["turns"]))
+
+func _exit_tree() -> void:
+	_job.cancel()
+
 func _next_stage() -> void:
 	# カスタムとためしには「次の面」がない（Enter で本編の次の面へ飛んでいた。2026-11-27）
 	if mode == "test" or mode == "custom":
 		_to_menu()
 		return
+	if mode == "run":
+		if run != null and not run.done() and not run.over():
+			start_stage(stage_ids.find(run.stage_id()), true)
+		else:
+			_to_menu()
+		return
 	var nxt := Regions.next_id(stage_ids[current])
-	if nxt != "":
+	if nxt != "" and Regions.unlocked(progress, nxt):
 		start_stage(stage_ids.find(nxt))
 	elif stage_ids[current] == Regions.last_id():
 		progress.flags["ending"] = true
@@ -397,8 +527,15 @@ func _to_menu() -> void:
 			_back_to_editor()
 		"custom":
 			show_menu("custom")
+		"run":
+			menus.extra_tab = 1
+			show_menu("extra")
 		_:
-			show_menu("stages")
+			if Regions.is_trial(stage_ids[current]):
+				menus.extra_tab = 0
+				show_menu("extra")
+			else:
+				show_menu("stages")
 
 # ---- カスタム ----
 
@@ -474,6 +611,26 @@ func _play_stage_data(s: StageData, label: String) -> void:
 	Sfx.play("ui_open")
 
 func _retry() -> void:
+	if mode == "run":
+		if run == null or run.over() or run.done() or board.state.result == PuzzleState.Result.CLEARED:
+			return
+		if board.state.result == PuzzleState.Result.PLAYING:
+			# やり直すと1回の失敗。まちがえて押さないように、2回押してから
+			if board.busy() or board.state.turn == 0:
+				return
+			if not _run_give_up:
+				_run_give_up = true
+				hud.say("もう一度押すと、失敗1回にしてやり直す", board.hero_hud_pos())
+				Sfx.play("miss")
+				return
+			progress.add_stat("fails")
+			board.state.result = PuzzleState.Result.OUT_OF_TURNS
+			_run_miss("give_up")
+			return
+		board.restart(false)
+		hud.hide_panel()
+		Sfx.play("ui_click")
+		return
 	var from_demo_end := hud.demo_end_open()
 	if not from_demo_end and board.state.result != PuzzleState.Result.CLEARED:
 		help.restart()
@@ -509,15 +666,23 @@ func _step_demo(delta: float) -> void:
 	if not demo_on or board.busy() or board.state.result != PuzzleState.Result.PLAYING:
 		return
 	_demo_wait -= delta
-	if _demo_wait > 0.0 or _demo_i >= _demo_moves.size():
+	if _demo_wait > 0.0:
 		return
-	var mv := PuzzleSolver.decode(_demo_moves[_demo_i])
+	var mv: Array = PuzzleSolver.decode(_demo_moves[_demo_i]) if _demo_i < _demo_moves.size() else ["", -1]
 	_demo_i += 1
-	board.try_action(mv[0], mv[1])
+	if mv[0] == "" or not board.try_action(mv[0], mv[1]):
+		# 手順が合わない（ふつうは起きない）。止まったままにしないで終わりの窓へ
+		_stop_demo(false)
+		hud.show_demo_end()
+		return
 	hud.show_demo(_demo_i, _demo_moves.size())
 	_demo_wait = DEMO_STEP * PuzzleBoard.speed_scale
 
 func _undo() -> void:
+	if mode == "run":
+		hud.say("勝ち抜きでは戻せない", board.hero_hud_pos())
+		Sfx.play("miss")
+		return
 	if board.undo():
 		hud.hide_panel()
 
@@ -736,7 +901,10 @@ func _process(delta: float) -> void:
 	if board.state == null:
 		return
 	_step_demo(delta)
+	_step_job()
 	# 詰まっているかを数える（遊んでいる間だけ。お手本・窓・メニューの間は数えない）
+	if not menus.visible and mode in ["", "custom", "run"] and not hud.panel_open():
+		progress.add_stat("secs", minf(delta, 0.25))
 	if not menus.visible and mode in ["", "custom"] and not demo_on and not hud.panel_open() and board.state.result == PuzzleState.Result.PLAYING:
 		var was := help.ready()
 		help.tick(delta)
@@ -820,6 +988,8 @@ func _apply_args() -> void:
 		elif a == "--unlock":
 			for id in stage_ids:
 				progress.best[id] = 99
+				if Challenges.of(id):
+					progress.challenges[id] = true
 			if menus.visible:
 				menus.open(menus.page)
 		elif a == "--seen":
@@ -884,6 +1054,25 @@ func _apply_args() -> void:
 			menus.memory_region = menus.region
 			if menus.visible:
 				menus.open(menus.page)
+		elif a.begins_with("--extra="):
+			# やりこみのページ（0 試練・1 勝ち抜き・2 鉄球・3 記録）
+			menus.extra_tab = int(a.trim_prefix("--extra="))
+			show_menu("extra")
+		elif a.begins_with("--challenge="):
+			# 挑戦を先頭から N 個達成したことに（--menu などより前に置く）
+			for id in Regions.all_ids().slice(0, int(a.trim_prefix("--challenge="))):
+				progress.best[id] = 99
+				progress.challenges[id] = true
+		elif a.begins_with("--run="):
+			# 勝ち抜き（`--run=boss`、`--run=r0:2` で2回失敗したところ）
+			var rp := a.trim_prefix("--run=").split(":")
+			progress.best[Marathon.course(rp[0])["need"]] = 99
+			start_run(rp[0])
+			for n in int(rp[1]) if rp.size() > 1 else 0:
+				_run_miss("turns")
+		elif a.begins_with("--ball="):
+			PuzzleBoard.hero_ball = a.trim_prefix("--ball=")
+			board.refresh_graphics()
 		elif a.begins_with("--menu"):
 			show_menu(a.trim_prefix("--menu=") if a.contains("=") else "title")
 		elif a == "--embedded":
@@ -906,17 +1095,19 @@ func _apply_args() -> void:
 		elif a.begins_with("--moves="):
 			for m in a.trim_prefix("--moves=").split(","):
 				var mv := PuzzleSolver.decode(m)
-				board.history.append(board.state.clone())
-				board.state.act(mv[0], mv[1], -1)
+				board.history.append(board._with_log(board.state.clone()))
+				if board.state.act(mv[0], mv[1], -1):
+					board.move_log.append(m)
 			board._rebuild_all()
 			_on_changed()
 			if board.state.result != PuzzleState.Result.PLAYING:
 				_on_finished(board.state.result)
-		elif a == "--solve" or a == "--solve=shard":
-			var moves: Array = board.stage.shard_solution if a == "--solve=shard" else board.stage.solution
+		elif a in ["--solve", "--solve=shard", "--solve=challenge"]:
+			var moves: Array = {"--solve=shard": board.stage.shard_solution, "--solve=challenge": Challenges.of(stage_ids[current]).get("solution", [])}.get(a, board.stage.solution)
 			for m in moves.slice(0, moves.size() - 1):
 				var mv := PuzzleSolver.decode(m)
 				board.state.act(mv[0], mv[1], -1)
+				board.move_log.append(m)
 			board._rebuild_all()
 			_late_move = PuzzleSolver.decode(moves[-1])
 			if late_at <= 0:

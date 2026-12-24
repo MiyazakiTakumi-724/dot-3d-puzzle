@@ -210,3 +210,26 @@ func test_title_screen_has_quit_button():
 		if b.text == "ゲームを閉じる" and b.visible:
 			found = true
 	assert_true(found, "タイトル画面に『ゲームを閉じる』ボタンがある")
+
+# ---- 2026-12-24 のデバッグ：手の記録（作った面の手順・挑戦の判定に使う）は、戻す・やり直すでもずれない ----
+
+func _do(action: String, dir: int) -> void:
+	assert_true(board.try_action(action, dir))
+	while board.busy():
+		await wait_physics_frames(1)
+
+func test_move_log_follows_restart_and_undo():
+	board.setup(camera, StageData.from_dict({"heights": ["0000", "0000"], "objects": ["@...", "...G"], "objectives": ["goal"], "entities": []}))
+	await _do("move", 1)
+	await _do("move", 1)
+	assert_eq(board.move_log, ["E", "E"])
+	board.restart()
+	assert_eq(board.move_log, [], "やり直したら空")
+	await _do("move", 2)
+	assert_eq(board.move_log, ["S"])
+	board.undo()
+	assert_eq(board.move_log, [])
+	board.undo()
+	assert_eq(board.move_log, ["E", "E"], "やり直す前に戻る")
+	board.undo()
+	assert_eq(board.move_log, ["E"])

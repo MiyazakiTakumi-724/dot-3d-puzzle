@@ -16,6 +16,9 @@ const LIST := [
 	{"name": "闇の塔", "stages": ["41", "42", "43", "44", "45", "46", "47", "48", "49", "50"],
 		"hidden": ["hidden/5a", "hidden/5b"], "need": [5, 10]},
 ]
+## 試練の箱庭（2026-12-24、やりこみ）：挑戦を達成すると順に開く、本編とは別の面。星やかけらの合計には入れない
+const TRIALS := ["trial/01", "trial/02", "trial/03", "trial/04", "trial/05", "trial/06", "trial/07", "trial/08", "trial/09", "trial/10",
+	"trial/11", "trial/12", "trial/13", "trial/14", "trial/15", "trial/16", "trial/17", "trial/18", "trial/19", "trial/20"]
 ## まだ作っていない地方の名前（ステージを選ぶ画面に「？」で出す）。2026-11-27 に5地方そろった
 const LATER := []
 
@@ -39,6 +42,9 @@ static func last_id() -> String:
 
 static func is_hidden(id: String) -> bool:
 	return id.begins_with("hidden/")
+
+static func is_trial(id: String) -> bool:
+	return id.begins_with("trial/")
 
 ## id のステージがある地方の番号（なければ -1）。
 static func region_of(id: String) -> int:
@@ -67,6 +73,8 @@ static func region_cleared_count(progress: Progress, region: int) -> int:
 ## ぬし（10面目）は1つ前をクリアするか、同じ地方で7面以上クリアして2つ前を終えると開く。
 ## 裏ステージは、その地方のかけらが need 個あれば開く。
 static func unlocked(progress: Progress, id: String) -> bool:
+	if is_trial(id):
+		return Extras.trial_open(progress, id)
 	var r := region_of(id)
 	if r < 0:
 		return false
@@ -98,6 +106,9 @@ static func region_open(progress: Progress, region: int) -> bool:
 static func next_id(id: String) -> String:
 	if is_hidden(id):
 		return ""
+	if is_trial(id):
+		var t := TRIALS.find(id)
+		return TRIALS[t + 1] if t + 1 < TRIALS.size() else ""
 	var ids := main_ids()
 	var i := ids.find(id)
 	return ids[i + 1] if i >= 0 and i + 1 < ids.size() else ""
@@ -114,6 +125,8 @@ static func label(id: String) -> String:
 	if is_hidden(id):
 		var r := region_of(id)
 		return "裏%d-%d" % [r + 1, LIST[r]["hidden"].find(id) + 1]
+	if is_trial(id):
+		return "試練%d" % (TRIALS.find(id) + 1)
 	return str(main_ids().find(id) + 1)
 
 static var _stage_par_cache := {}

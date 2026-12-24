@@ -12,11 +12,20 @@ static func save(d: Dictionary, id := "", dir := DIR) -> String:
 		id = "s%d_%d" % [int(Time.get_unix_time_from_system()), randi() % 1000]
 		d["created"] = int(Time.get_unix_time_from_system())
 	d["updated"] = int(Time.get_unix_time_from_system())
-	var f := FileAccess.open("%s/%s.json" % [dir, id], FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(d, "  "))
-		f.close()
+	Progress.write_json("%s/%s.json" % [dir, id], d, false)
 	return id
+
+## 遊ぶ中身（地形・置いた物・目標・持ち物）が同じか。変わっていたら前の自己ベストは使えない。
+static func same_play(a: Dictionary, b: Dictionary) -> bool:
+	for k in ["heights", "objects", "entities", "objectives", "start_ladders", "start_ropes", "start_dir", "hero_ball"]:
+		var def = StageEdit.PLAY_DEFAULTS.get(k)
+		if _norm(a.get(k, def)) != _norm(b.get(k, def)):
+			return false
+	return true
+
+## 保存して読み直した形（数は小数になる）にそろえて比べる。
+static func _norm(v) -> String:
+	return JSON.stringify(JSON.parse_string(JSON.stringify(v)), "", true)
 
 static func load_dict(id: String, dir := DIR) -> Dictionary:
 	var path := "%s/%s.json" % [dir, id]
@@ -48,6 +57,7 @@ static func list(dir := DIR) -> Array:
 	return out
 
 const SHARE_PREFIX := "HKP1:"
+const MAX_ENTITIES := 200
 
 ## ステージ辞書をクリップボード共有用の短い文字列にする。
 static func export_code(d: Dictionary) -> String:
@@ -90,24 +100,15 @@ static func import_code(text: String) -> Dictionary:
 			var oc: String = objs[y][x]
 			if not oc in [".", "T", "R", "~", "F", "G", "@"]:
 				return {}
-	var ents = d.get("entities", [])
-	if not (ents is Array):
+	var raw_ents = d.get("entities", [])
+	if not (raw_ents is Array) or (raw_ents as Array).size() > MAX_ENTITIES:
 		return {}
-	for e in ents:
-		if not (e is Dictionary) or not e.has("type"):
+	var ents: Array = []
+	for e in raw_ents:
+		var ce := _clean_entity(e, n)
+		if ce.is_empty():
 			return {}
-		var t: String = str(e["type"])
-		if t in ["slime", "turtle"]:
-			if not (e.get("path") is Array) or (e["path"] as Array).is_empty():
-				return {}
-		elif t in ["lift", "teleport", "crumble", "platform", "ice", "crate", "slope"]:
-			if not (e.get("cells") is Array) or (e["cells"] as Array).is_empty():
-				return {}
-		elif t in ["archer", "boar", "wolf", "shadow", "plate", "crystal", "gate", "spring", "mirror", "magnet", "item", "ball"]:
-			if not (e.get("cell") is Array) or (e["cell"] as Array).size() < 2:
-				return {}
-		else:
-			return {}
+		ents.append(ce)
 	var out := StageEdit.blank(n).d
 	out["name"] = str(d.get("name", "もらったステージ")).substr(0, 16)
 	if out["name"] == "":
@@ -129,7 +130,7 @@ static func import_code(text: String) -> Dictionary:
 	out["objectives"] = valid_objs
 	out["heights"] = rows.duplicate()
 	out["objects"] = objs.duplicate()
-	out["entities"] = (ents as Array).duplicate(true)
+	out["entities"] = ents
 	out["best"] = maxi(0, int(d.get("best", 0)))
 	out["par"] = clampi(int(d.get("par", 20)), maxi(1, int(out["best"])), 99)
 	var sol_raw: Variant = d.get("solution", [])
@@ -138,8 +139,97 @@ static func import_code(text: String) -> Dictionary:
 		for step in sol_raw as Array:
 			if step is String and (step as String).length() <= 16 and sol.size() < 200:
 				sol.append(step as String)
-		if not sol.is_empty():
-			out["solution"] = sol
+		out["solution"] = sol
 	if StageEdit.from(out).problem() != "":
 		return {}
+	# 手順が本当にクリアできるものか確かめる（合わなければ最短の記録も捨てる。お手本が途中で止まってしまうため。2026-12-24）
+	var probe := StageData.from_dict(out)
+	probe.par = 0
+	var end := PuzzleSolver.replay(probe, out.get("solution", []))
+	if end.result == PuzzleState.Result.CLEARED and end.turn == (out["solution"] as Array).size():
+		out["best"] = end.turn
+		out["par"] = maxi(int(out["par"]), end.turn)
+	else:
+		out["best"] = 0
+		out.erase("solution")
+	return out
+
+## もらったコードの物1つを、遊べる形に直す（マスが地図の中か・数が範囲の中か。だめなら {}）。
+## 直さずに読むと、撃つ間が 0 の射手や地図の外の敵で止まってしまう（2026-12-24）。
+static func _clean_entity(e, n: int) -> Dictionary:
+	if not (e is Dictionary):
+		return {}
+	var t := str(e.get("type", ""))
+	var out := {"type": t}
+	if t in StageEdit.WALKERS:
+		var path := _clean_cells(e.get("path"), n)
+		if path.is_empty():
+			return {}
+		out["path"] = path
+		out["mode"] = "loop" if str(e.get("mode", "")) == "loop" else "pingpong"
+		out["start"] = clampi(_int(e.get("start"), 0), 0, path.size() - 1)
+		return out
+	if t in ["lift", "teleport", "crumble", "platform", "ice", "crate", "slope"]:
+		var cells := _clean_cells(e.get("cells"), n)
+		if cells.is_empty():
+			return {}
+		out["cells"] = cells
+	elif t == "item" or t in StageEdit.SINGLE:
+		var one := _clean_cells([e.get("cell")], n)
+		if one.is_empty():
+			return {}
+		out["cell"] = one[0]
+	else:
+		return {}
+	match t:
+		"archer":
+			out["dir"] = _dir(e)
+			out["period"] = clampi(_int(e.get("period"), 2), 1, 4)
+			out["phase"] = clampi(_int(e.get("phase"), 0), 0, int(out["period"]) - 1)
+			out["rotate"] = clampi(_int(e.get("rotate"), 0), -1, 1)
+		"boar", "slope":
+			out["dir"] = _dir(e)
+		"shadow":
+			out["mirror"] = e.get("mirror") == true
+		"mirror":
+			out["kind"] = "\\" if str(e.get("kind", "/")) == "\\" else "/"
+		"gate":
+			out["invert"] = e.get("invert") == true
+		"lift":
+			out["low"] = clampi(_int(e.get("low"), 0), 0, StageEdit.MAX_H - 1)
+			out["high"] = clampi(_int(e.get("high"), 1), int(out["low"]) + 1, StageEdit.MAX_H)
+		"platform":
+			out["h"] = clampi(_int(e.get("h"), 2), 1, StageEdit.MAX_H + 2)
+		"item":
+			var kind := str(e.get("kind", "ladder"))
+			if not kind in StageEdit.ITEMS:
+				return {}
+			out["kind"] = kind
+		"ball":
+			out["layer"] = 0
+	if t in StageEdit.TRIGGERS or t in ["gate", "lift"] or (t == "magnet" and str(e.get("channel", "")) != ""):
+		var ch := str(e.get("channel", "a")).substr(0, 8)
+		out["channel"] = ch if ch != "" else "a"
+	return out
+
+static func _int(v, def: int) -> int:
+	return int(v) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else def
+
+static func _dir(e: Dictionary) -> String:
+	var v := str(e.get("dir", "S"))
+	return v if v in StageEdit.DIR_NAMES else "S"
+
+## [[x, y], ...] が全部地図の中なら整数にして返す。1つでもおかしければ []。
+static func _clean_cells(v, n: int) -> Array:
+	var out: Array = []
+	if not (v is Array) or (v as Array).size() > n * n * 4:
+		return out
+	for c in v:
+		if not (c is Array) or (c as Array).size() < 2 or not typeof(c[0]) in [TYPE_INT, TYPE_FLOAT] or not typeof(c[1]) in [TYPE_INT, TYPE_FLOAT]:
+			return []
+		var x := int(c[0])
+		var y := int(c[1])
+		if x < 0 or y < 0 or x >= n or y >= n:
+			return []
+		out.append([x, y])
 	return out

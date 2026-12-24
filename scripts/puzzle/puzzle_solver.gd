@@ -10,8 +10,9 @@ const ACTIONS := [["move", 0], ["move", 1], ["move", 2], ["move", 3], ["drop", 0
 const DIR_NAMES := ["N", "E", "S", "W"]
 
 ## 返り値：{"turns": 最短の手数（解けなければ -1）, "moves": [[行動, 向き], ...], "states": 調べた局面の数}
+## stop：{"stop": true} にすると途中でやめる（SolverJob が別のスレッドから使う）。
 ## need_shard が true なら、記憶のかけらを拾ってからのクリアだけを数える。
-static func solve(stage: StageData, max_states := 3000000, need_shard := false) -> Dictionary:
+static func solve(stage: StageData, max_states := 3000000, need_shard := false, stop := {}) -> Dictionary:
 	var par := stage.par
 	stage.par = 0
 	var start := PuzzleState.create(stage)
@@ -25,6 +26,9 @@ static func solve(stage: StageData, max_states := 3000000, need_shard := false) 
 	while not frontier.is_empty() and count < max_states:
 		var next: Array = []
 		for item in frontier:
+			if stop.get("stop", false):
+				stage.par = par
+				return answer
 			var s: PuzzleState = item[0]
 			for ai in acts.size():
 				var a: Array = acts[ai]

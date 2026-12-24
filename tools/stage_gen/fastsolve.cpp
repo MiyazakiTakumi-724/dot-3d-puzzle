@@ -25,6 +25,7 @@ struct St {
 	int16_t hero, turn; int8_t hl, balls, lad, rope; bool shard; int8_t nb, nl, ncr, ne, res;
 	Ball ball[4]; int16_t la[4], lb[4]; int16_t crc[6]; int8_t crn[6]; uint32_t items; uint32_t toggles;
 	Bits crumbled, filled, cooled; En e[6];
+	uint8_t nd, cause, multi, vio, tk;  // 挑戦の条件を調べるときだけ使う（落とした回数・倒し方・1手で2体・条件をやぶった・この手で倒した数）
 };
 struct Stage {
 	bool inb[NC]; int8_t h[NC]; char obj[NC]; int8_t plate[NC], crystal[NC], gate[NC], ginv[NC], liftc[NC], liftlo[NC], lifthi[NC];
@@ -35,10 +36,20 @@ struct Stage {
 	bool ladder, rope, platform; St s0;
 } G;
 #define F(c, a) (G.a[c])
+// 挑戦（challenge）の条件：drops 落とせる回数（-1 は見ない）、forbid 使わないもの、cause 1回はその倒し方で、multi 1手で2体、kills 敵をすべて倒す、shard 記憶のかけらを取る
+enum { NO_PUSH = 1, NO_TOOL = 2, NO_SPRING = 4, NO_TELE = 8, NO_KILL = 16 };
+enum { BY_BALL = 1, BY_CRATE = 2, BY_GATE = 4, BY_SHOT = 8, BY_FALL = 16 };
+struct Cond { int drops = -1, forbid = 0, cause = 0, multi = 0, kills = 0, shard = 0; bool any() const { return drops >= 0 || forbid || cause || multi || kills; } } C;
 int nchan;
 struct P {
 	St s; int heroStep = -1;
 	int enemyAt(int c, int l) const { for (int i = 0; i < s.ne; i++) if (s.e[i].alive && s.e[i].cell == c && s.e[i].layer == l) return i; return -1; }
+	void kill(int i, int by) { s.e[i].alive = 0; if (C.forbid & NO_KILL) s.vio = 1; s.cause |= by & C.cause; if (++s.tk >= 2 && C.multi) s.multi = 1; }
+	bool met() const {
+		if ((C.cause && !s.cause) || (C.multi && !s.multi)) return false;
+		if (C.kills) for (int i = 0; i < s.ne; i++) if (s.e[i].alive) return false;
+		return true;
+	}
 	int crates(int c) const { for (int i = 0; i < s.ncr; i++) if (s.crc[i] == c) return s.crn[i]; return 0; }
 	void addCrate(int c, int d) {
 		for (int i = 0; i < s.ncr; i++) if (s.crc[i] == c) { s.crn[i] += d; if (s.crn[i] <= 0) { s.ncr--; s.crc[i] = s.crc[s.ncr]; s.crn[i] = s.crn[s.ncr]; } return; }
@@ -105,18 +116,19 @@ struct P {
 		int cr, p = push(d, cr); heroStep = d;
 		if (p) {
 			int at = s.hero + DIR[d], to = at + DIR[d];
+			if (C.forbid & NO_PUSH) s.vio = 1;
 			addCrate(at, -1);
 			if (p == 2) s.filled.set(to);
-			else if (p == 1) { addCrate(to, 1); if (cr >= 0) s.e[cr].alive = 0; }
+			else if (p == 1) { addCrate(to, 1); if (cr >= 0) kill(cr, BY_CRATE); }
 			int from = s.hero; s.hero = at; s.hl = 0;
 			leave(from); arrive(d, true); endTurn(); return true;
 		}
 		int l = moveLayer(d);
 		if (l < 0) return false;
-		int from = s.hero; s.hero += DIR[d]; s.hl = l;
-		leave(from); arrive(d, true); endTurn(); return true;
+		int from = s.hero, fl = s.hl; s.hero += DIR[d]; s.hl = l;
+		if (!fl) leave(from); arrive(d, true); endTurn(); return true;
 	}
-	void leave(int c) { if (F(c, crumble) && !s.crumbled.get(c) && c != s.hero) s.crumbled.set(c); }
+	void leave(int c) { if (F(c, crumble) && !s.crumbled.get(c) && c != s.hero) { s.crumbled.set(c); while (crates(c)) addCrate(c, -1); } }
 	void arrive(int d, bool chain) {
 		int h = s.hero;
 		if (enemyAt(h, s.hl) >= 0) return;
@@ -129,11 +141,11 @@ struct P {
 		if (F(h, ice)) slide(d);
 		else if (F(h, tele) >= 0) {
 			int o = F(h, tele);
-			if (groundOk(o) && F(o, slope) < 0 && enemyAt(o, 0) < 0 && !ballAt(o, 0) && !crates(o)) { s.hero = o; arrive(d, false); }
+			if (groundOk(o) && F(o, slope) < 0 && enemyAt(o, 0) < 0 && !ballAt(o, 0) && !crates(o)) { if (C.forbid & NO_TELE) s.vio = 1; s.hero = o; arrive(d, false); }
 		} else if (F(h, spring)) {
 			int land = h + DIR[d] * 2;
 			int l = F(land, inb) ? floorTo(land, hz(), 3, 3, true) : -1;
-			if (l >= 0) { s.hero = land; s.hl = l; leave(h); arrive(d, false); }
+			if (l >= 0) { if (C.forbid & NO_SPRING) s.vio = 1; s.hero = land; s.hl = l; leave(h); arrive(d, false); }
 		}
 	}
 	void slide(int d) {
@@ -161,26 +173,32 @@ struct P {
 			kill = enemyAt(to, l);
 			if (kill >= 0 && fh(to, l) >= z) return false;
 		}
+		if (C.drops >= 0 && ++s.nd > C.drops) return false;
 		s.balls--; s.ball[s.nb++] = {(int16_t)to, (int8_t)l};
 		if (kill >= 0) hit(kill, to, l); else roll(to, l);
 		endTurn(); return true;
 	}
 	void cool(int c) { if (s.cooled.get(c) || F(c, liftc) >= 0 || F(c, slope) >= 0 || crates(c) || height(c) < 0) return; s.cooled.set(c); }
+	// ぬしが移る先：k 番から見て、だれもいない所（PuzzleState._free_spot）
+	template <class T> int freeSpot(int n, T cell, int k, int from) const {
+		for (int m = 0; m < n; m++) { int j = (k + m) % n, c = cell(j); if (c != from && !(c == s.hero && !s.hl) && !ballAt(c, 0) && enemyAt(c, 0) < 0) return j; }
+		return k;
+	}
 	void hit(int i, int c, int l) {
 		En &e = s.e[i];
 		if (e.boss && e.hp > 1) {
 			e.hp--; e.stun = 0;
-			if (!G.dens[i].empty()) { e.cell = G.dens[i][e.sel]; e.sel = (e.sel + 1) % G.dens[i].size(); e.layer = 0; }
+			if (!G.dens[i].empty()) { int dn = freeSpot(G.dens[i].size(), [&](int j) { return G.dens[i][j]; }, e.sel, e.cell); e.cell = G.dens[i][dn]; e.sel = (dn + 1) % G.dens[i].size(); e.layer = 0; }
 			if (e.kind == WOLF) e.stun = 1; else if (e.kind == SHADOW) e.mirror = !e.mirror;
-			if (G.path[i].size() > 1) { int f = e.cell, fl = e.layer; e.sel = (e.sel + 1) % G.path[i].size(); e.idx = 0; e.step = 1; e.cell = G.path[i][e.sel][0]; e.layer = 0; if (!fl) cool(f); e.stun = 1; }
+			if (G.path[i].size() > 1) { int f = e.cell, fl = e.layer; e.sel = freeSpot(G.path[i].size(), [&](int j) { return G.path[i][j][0]; }, (e.sel + 1) % G.path[i].size(), e.cell); e.idx = 0; e.step = 1; e.cell = G.path[i][e.sel][0]; e.layer = 0; if (!fl) cool(f); e.stun = 1; }
 			if (e.kind == ARCHER) {
 				e.period = max(1, e.period - 1);
-				if (!G.towers[i].empty()) { e.sel = (e.sel + 1) % G.towers[i].size(); e.cell = G.towers[i][e.sel]; }
+				if (!G.towers[i].empty()) { e.sel = freeSpot(G.towers[i].size(), [&](int j) { return G.towers[i][j]; }, (e.sel + 1) % G.towers[i].size(), e.cell); e.cell = G.towers[i][e.sel]; }
 				else e.rotate = e.rotate == 0 ? 1 : (4 - e.rotate) % 4;
 			} else if (e.kind == BOAR) e.facing = (e.facing + 2) % 4;
 			eraseBall(c, l); s.balls++; return;
 		}
-		e.alive = 0;
+		kill(i, BY_BALL);
 	}
 	// 動いたら true（c を動いた先に変える）。ぬしに当たって手元に戻ったら false
 	bool moveBall(int &c, int &l, int to) {
@@ -214,6 +232,7 @@ struct P {
 		int mid = s.hero + DIR[d], to = mid + DIR[d];
 		if (!groundOk(to) || F(to, slope) >= 0 || height(to) != hz() || crates(to) || enemyAt(to, 0) >= 0) return false;
 		if (F(mid, inb) && height(mid) > hz()) return false;
+		if (C.forbid & NO_TOOL) return false;
 		int from = s.hero; s.rope--; s.hero = to; leave(from); arrive(d, true); endTurn(); return true;
 	}
 	bool descend() {
@@ -226,6 +245,7 @@ struct P {
 		if (!groundOk(b) || F(b, slope) >= 0 || hasLadder(a, b)) return false;
 		int dh = height(b) - height(a);
 		if (dh < 2 || dh > 4) return false;
+		if (C.forbid & NO_TOOL) return false;
 		s.lad--; if (a > b) swap(a, b); s.la[s.nl] = a; s.lb[s.nl++] = b; endTurn(); return true;
 	}
 	bool cleared() const {
@@ -265,12 +285,12 @@ struct P {
 			return;
 		}
 		int z0 = fh(e.cell, e.layer), to = e.cell + DIR[e.facing];
-		if (!F(to, inb) || (height(to) < 0 && F(to, plat) < 0)) { e.cell = to; e.alive = 0; return; }
-		if (water(to) && height(to) <= z0 && !(F(to, plat) >= 0 && F(to, plat) <= z0 + 1)) { e.alive = 0; return; }
+		if (!F(to, inb) || (height(to) < 0 && F(to, plat) < 0)) { e.cell = to; kill(i, BY_FALL); return; }
+		if (water(to) && height(to) <= z0 && !(F(to, plat) >= 0 && F(to, plat) <= z0 + 1)) { kill(i, BY_FALL); return; }
 		int l = floorTo(to, z0, 1, 99);
 		if (l < 0 || ballAt(to, l) || enemyAt(to, l) >= 0) { e.facing = (e.facing + 2) % 4; return; }
 		int z1 = fh(to, l); e.cell = to; e.layer = l;
-		if (z0 - z1 > 3) { e.alive = 0; return; }
+		if (z0 - z1 > 3) { kill(i, BY_FALL); return; }
 		touch(e);
 	}
 	void wolf(int i) {
@@ -301,7 +321,7 @@ struct P {
 				if (F(c, mirror)) { static const int A[4] = {1, 0, 3, 2}, B[4] = {3, 2, 1, 0}; d = F(c, mirror) == 1 ? A[d] : B[d]; c += DIR[d]; continue; }
 			}
 			if (c == s.hero && hz() == h) { die(); return; }
-			for (int j = 0; j < s.ne; j++) if (s.e[j].alive && s.e[j].cell == c && fh(c, s.e[j].layer) == h) { s.e[j].alive = 0; return; }
+			for (int j = 0; j < s.ne; j++) if (s.e[j].alive && s.e[j].cell == c && fh(c, s.e[j].layer) == h) { kill(j, BY_SHOT); return; }
 			for (int l = 0; l < 2; l++) if (ballAt(c, l) && fh(c, l) == h) return;
 			c += DIR[d];
 		}
@@ -326,12 +346,13 @@ struct P {
 			if (e.rotate) e.facing = (e.facing + e.rotate) % 4;
 			if (s.res) return;
 		}
-		for (int i = 0; i < s.ne; i++) { En &e = s.e[i]; if (e.alive && !e.layer && F(e.cell, gate) >= 0 && !gateOpen(e.cell)) e.alive = 0; }
+		for (int i = 0; i < s.ne; i++) { En &e = s.e[i]; if (e.alive && !e.layer && F(e.cell, gate) >= 0 && !gateOpen(e.cell)) kill(i, BY_GATE); }
 		if (!s.hl && F(s.hero, gate) >= 0 && !gateOpen(s.hero)) die();
 		if (s.res) return;
 		if (cleared()) s.res = CLEAR;
 	}
-	bool act(int a) {
+	bool act(int a) { s.tk = 0; return act1(a) && !s.vio; }
+	bool act1(int a) {
 		heroStep = -1;
 		if (a < 4) return move(a);
 		if (a < 8) return drop(a - 4);
@@ -349,6 +370,7 @@ struct P {
 		m = 0; for (int i = 0; i < s.ncr; i++) t[m++] = s.crc[i] * 16 + s.crn[i]; sort(t, t + m); for (int i = 0; i < m; i++) v[n++] = t[i]; v[n++] = -3;
 		uint32_t it = s.items; if (!shard) for (size_t i = 0; i < G.itemk.size(); i++) if (G.itemk[i] == 3) it &= ~(1u << i);
 		v[n++] = it; v[n++] = s.toggles;
+		if (C.any()) v[n++] = s.nd * 256 + s.cause * 2 + s.multi;
 		for (const Bits *b : {&s.crumbled, &s.filled, &s.cooled}) for (int i = 0; i < 7; i++) { v[n++] = (int)b->b[i]; v[n++] = (int)(b->b[i] >> 32); }
 		for (int i = 0; i < s.ne; i++) {
 			const En &e = s.e[i]; if (!e.alive) { v[n++] = -9; continue; }
@@ -375,7 +397,7 @@ Res solve(const St &s0, bool needShard, size_t maxs) {
 		nx.clear(); int base = nodes.size(); double w = 0; int fn = -1, fa = 0; depth++;
 		for (auto &it : fr) for (int a : acts) {
 			P t = it.first; if (!t.act(a)) continue; cnt++;
-			if (t.s.res == CLEAR && (t.s.shard || !needShard)) { w += ways[it.second]; if (fn < 0) { fn = it.second; fa = a; } continue; }
+			if (t.s.res == CLEAR && (t.s.shard || !needShard) && t.met()) { w += ways[it.second]; if (fn < 0) { fn = it.second; fa = a; } continue; }
 			if (t.s.res != PLAY) continue;
 			if (!needShard) t.s.shard = false;
 			auto r = seen.try_emplace(t.key(needShard), (int)nodes.size());
@@ -392,7 +414,9 @@ int main(int argc, char **argv) {
 	size_t maxs = argc > 1 ? atoll(argv[1]) : 2000000;
 	string line, tok; 
 	while (getline(cin, line)) {  // 1問 = 1行（空白区切り）
-		stringstream in(line); int n; string mode; in >> mode >> n;
+		stringstream in(line); int n; string mode; in >> mode;
+		C = Cond(); if (mode == "cond") in >> C.drops >> C.forbid >> C.cause >> C.multi >> C.kills >> C.shard;
+		in >> n;
 		Stage &g = G; g = Stage(); for (int i = 0; i < NC; i++) { g.inb[i] = false; g.h[i] = -1; g.obj[i] = '.'; g.plate[i] = g.crystal[i] = g.gate[i] = g.liftc[i] = -1; g.tele[i] = -1; g.plat[i] = -1; g.slope[i] = -1; g.magnet[i] = -1; g.item[i] = -1; g.spring[i] = g.crumble[i] = g.ice[i] = false; g.mirror[i] = 0; }
 		St &s = g.s0; memset(&s, 0, sizeof s);
 		for (int y = 0; y < n; y++) { in >> tok; for (int x = 0; x < n; x++) { g.inb[CC(x, y)] = true; g.h[CC(x, y)] = tok[x] == '.' ? -1 : tok[x] - '0'; } }
@@ -425,7 +449,7 @@ int main(int argc, char **argv) {
 				in >> nt; for (int k = 0; k < nt; k++) g.towers[i].push_back(rc());
 			}
 		}
-		Res x = solve(s, false, maxs);
+		Res x = solve(s, C.shard, maxs);
 		printf("%d %zu %.0f", x.turns, x.states, x.ways);
 		bool sh = false; for (int k : g.itemk) sh |= k == 3;
 		vector<int> sm;

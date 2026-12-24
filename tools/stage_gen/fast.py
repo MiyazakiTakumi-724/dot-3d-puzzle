@@ -5,7 +5,7 @@ python3 fast.py --review [id …]   面ごとに、仕掛けや敵を1つずつ�
 import json, os, subprocess, sys, glob, copy
 from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
+ROOT = os.environ.get('PUZZLE_ROOT') or os.path.normpath(os.path.join(HERE, '..', '..'))
 BIN = os.environ.get('FASTSOLVE', '/tmp/fastsolve_bin')
 KIND = {'slime': 0, 'archer': 1, 'boar': 2, 'wolf': 3, 'turtle': 4, 'shadow': 5}
 ITEM = {'ladder': 0, 'rope': 1, 'spare': 2, 'shard': 3}
@@ -18,11 +18,19 @@ def build():
 def _dir(v, d=2):
     return 'NESW'.index(v) if isinstance(v, str) else (d if v is None else v)
 
-def encode(d, full=True):
-    ch = {}
+# 挑戦（challenge）の種類 → 条件（fastsolve.cpp の Cond：drops・forbid・cause・multi・kills・shard）
+NO = {'no_push': 1, 'no_tool': 2, 'no_spring': 4, 'no_teleport': 8, 'no_kill': 16}
+BY = {'by_crate': 2, 'by_gate': 4, 'by_shot': 8, 'by_fall': 16}
+
+def cond(ch):
+    k = ch['kind']
+    return [ch['n'] if k == 'drops' else -1, NO.get(k, 0), BY.get(k, 0), int(k == 'multi'), int(k == 'all_kill'), int(k == 'shard')]
+
+def encode(d, full=True, ch=None):
+    chan = {}
     def c(e, default='a'):
-        return ch.setdefault(e.get('channel', default), len(ch))
-    o = ['full' if full else 'quick', len(d['heights'])] + d['heights'] + d['objects']
+        return chan.setdefault(e.get('channel', default), len(chan))
+    o = (['cond'] + cond(ch) if ch else ['full' if full else 'quick']) + [len(d['heights'])] + d['heights'] + d['objects']
     o += [int('goal' in d['objectives']), int('defeat' in d['objectives']), int(d.get('hero_ball', True)),
           d.get('start_ladders', 0), d.get('start_ropes', 0), d.get('start_layer', 0)]
     xy = lambda p: [p[0], p[1]]
@@ -70,10 +78,10 @@ def _run(lines, maxs):
                     'trail': [tuple(int(q) for q in c.split(',')) for c in v.split()]})
     return out
 
-def solve(ds, max_states=2000000, full=True, jobs=int(os.environ.get('JOBS', 4))):
-    """dict の並びを解く。turns は最短（-1 解けない・-2 局面が多すぎる）。"""
+def solve(ds, max_states=2000000, full=True, jobs=int(os.environ.get('JOBS', 4)), chs=None):
+    """dict の並びを解く。chs は挑戦の並び（その条件を守る最短を出す）。turns は最短（-1 解けない・-2 局面が多すぎる）。"""
     build()
-    lines = [encode(d, full) for d in ds]
+    lines = [encode(d, full, chs[i] if chs else None) for i, d in enumerate(ds)]
     chunks = [lines[i::jobs] for i in range(jobs)]
     with ThreadPoolExecutor(jobs) as ex:
         rs = list(ex.map(lambda c: _run(c, max_states) if c else [], chunks))
@@ -111,9 +119,9 @@ if __name__ == '__main__':
     if '--verify' in sys.argv:
         ds = [load(i) for i in ids]; bad = 0
         for i, d, r in zip(ids, ds, solve(ds, 6000000)):
-            ok = r['turns'] == d['best'] and (r['shard'] == len(d['shard_solution']) or r['shard'] == 0)
+            ok = r['turns'] == d['best'] and (r['shard'] == len(d.get('shard_solution', [])) or r['shard'] == 0)
             bad += not ok
-            print(i, 'OK' if ok else '★ちがう', r['turns'], d['best'], r['shard'], len(d['shard_solution']), r['states'])
+            print(i, 'OK' if ok else '★ちがう', r['turns'], d['best'], r['shard'], len(d.get('shard_solution', [])), r['states'])
         print('ちがう面:', bad)
     if '--review' in sys.argv:
         review(ids)

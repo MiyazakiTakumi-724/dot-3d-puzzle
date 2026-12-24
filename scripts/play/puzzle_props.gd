@@ -69,7 +69,7 @@ static func item_model(kind: String) -> VoxelModel:
 		"rope":
 			return rope_item()
 		"spare":
-			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
+			return HeroModel.ball_model("ball_1")
 		"shard":
 			return shard()
 	return ladder_item()

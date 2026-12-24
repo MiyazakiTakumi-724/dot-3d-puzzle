@@ -285,18 +285,18 @@ func test_set_result_records_solution_and_roundtrip_extra_fields() -> void:
 	e.d["points"] = "テストのポイント"
 	e.d["start_ladders"] = 2
 	e.d["start_ropes"] = 1
-	e.set_result(6, ["E", "E", "S", "S", "E", "S"])
-	assert_eq(e.d["best"], 6)
-	assert_eq(e.d.get("solution", []), ["E", "E", "S", "S", "E", "S"])
-	e.set_result(8, ["E", "S", "E", "S", "E", "S", "E", "S"])
-	assert_eq(e.d["best"], 6)
-	assert_eq(e.d.get("solution", []).size(), 6, "遅い手順では上書きしない")
+	e.set_result(8, ["E", "E", "S", "S", "E", "S", "E", "S"])
+	assert_eq(e.d["best"], 8)
+	assert_eq(e.d.get("solution", []), ["E", "E", "S", "S", "E", "S", "E", "S"])
+	e.set_result(10, ["E", "W", "E", "S", "E", "S", "E", "S", "E", "S"])
+	assert_eq(e.d["best"], 8)
+	assert_eq(e.d.get("solution", []).size(), 8, "遅い手順では上書きしない")
 	var code := CustomStages.export_code(e.d)
 	var back := CustomStages.import_code(code)
 	assert_eq(back.get("points", ""), "テストのポイント")
 	assert_eq(back.get("start_ladders", 0), 2)
 	assert_eq(back.get("start_ropes", 0), 1)
-	assert_eq(back.get("solution", []), ["E", "E", "S", "S", "E", "S"])
+	assert_eq(back.get("solution", []), ["E", "E", "S", "S", "E", "S", "E", "S"])
 
 func test_route_click_allows_floor_gimmicks_and_blocks_obstacles() -> void:
 	var e := StageEdit.blank(6)
@@ -306,3 +306,62 @@ func test_route_click_allows_floor_gimmicks_and_blocks_obstacles() -> void:
 	var s := e.entity_at(Vector2i(2, 2))
 	assert_true(e.route_click(s, Vector2i(3, 2)), "押し板の上は道を通せる")
 	assert_false(e.route_click(s, Vector2i(3, 3)), "水晶の上は道を通せない")
+
+# ---- 2026-12-24 のデバッグ ----
+
+func _shared(ents: Array, extra := {}) -> Dictionary:
+	var e := StageEdit.blank(6)
+	e.d["entities"] = ents
+	e.d.merge(extra, true)
+	return CustomStages.import_code(CustomStages.export_code(e.d))
+
+func test_import_rejects_cells_outside_the_map() -> void:
+	assert_true(_shared([{"type": "boar", "cell": [9, 1]}]).is_empty())
+	assert_true(_shared([{"type": "slime", "path": [[1, 1], [-1, 1]]}]).is_empty())
+	assert_true(_shared([{"type": "ice", "cells": [["a", 1]]}]).is_empty())
+	assert_true(_shared([{"type": "item", "cell": [1, 1], "kind": "shard"}]).is_empty(), "かけらは作る画面にない")
+
+func test_import_fixes_bad_numbers() -> void:
+	var d := _shared([{"type": "archer", "cell": [2, 2], "period": 0, "phase": 9, "dir": "X"}, {"type": "slime", "path": [[1, 3]], "start": 5},
+		{"type": "wolf", "cell": [5, 0], "boss": true, "hp": 0}])
+	assert_eq(d["entities"][0]["period"], 1)
+	assert_eq(d["entities"][0]["phase"], 0)
+	assert_eq(d["entities"][0]["dir"], "S")
+	assert_eq(d["entities"][1]["start"], 0)
+	assert_false(d["entities"][2].has("boss"), "ぬしは作る画面にない")
+	var p := PuzzleState.create(StageData.from_dict(d))
+	assert_true(p.act("move", 1))
+
+func test_import_drops_a_solution_that_does_not_clear() -> void:
+	var good: Array = ["E", "E", "E", "E", "E", "S", "S", "S", "S", "S"]
+	var ok := _shared([], {"best": 3, "par": 12, "solution": good})
+	assert_eq(ok["best"], 10, "最短は手順の長さに合わせる")
+	assert_eq(ok["solution"], good)
+	var bad := _shared([], {"best": 3, "par": 12, "solution": ["N", "xyz", "drop:Q"]})
+	assert_eq(bad["best"], 0)
+	assert_false(bad.has("solution"))
+
+func test_same_play_ignores_names_and_number_types() -> void:
+	var e := StageEdit.blank(6)
+	e.apply("slime", Vector2i(2, 2))
+	var back: Dictionary = JSON.parse_string(JSON.stringify(e.d))
+	back["name"] = "べつの名前"
+	assert_true(CustomStages.same_play(back, e.d))
+	e.apply("tree", Vector2i(3, 3))
+	assert_false(CustomStages.same_play(back, e.d))
+
+func test_solver_job_runs_in_the_background() -> void:
+	var job := SolverJob.new()
+	job.start(StageEdit.blank(6).stage(), 50000)
+	assert_true(job.running())
+	var r := {}
+	for i in 300:
+		r = job.poll()
+		if not r.is_empty():
+			break
+		await wait_physics_frames(1)
+	assert_eq(r.get("turns", -1), 10)
+	assert_false(job.running())
+	job.start(StageEdit.blank(15).stage(), 5000000)
+	job.cancel()
+	assert_false(job.running())

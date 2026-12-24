@@ -26,7 +26,7 @@ static func model_for(id: String) -> VoxelModel:
 		"hero":
 			return HeroModel.build("", "", "")
 		"ball":
-			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
+			return HeroModel.ball_model("ball_1")
 	return PuzzleMenus.codex_model(id)
 
 ## ids のアイコンをまとめて作る（数フレームかかる）。できたら done を呼ぶ。

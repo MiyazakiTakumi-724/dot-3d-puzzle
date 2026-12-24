@@ -10,10 +10,12 @@ signal stage_chosen(index: int)
 signal settings_changed
 signal custom_play(id: String)
 signal custom_edit(id: String)
+signal run_chosen(course_id: String)
+signal ball_chosen(id: String)
 
 const GOLD := Color("ffd23f")
 const DIM := Color(0.8, 0.83, 0.9)
-const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "achievements", "settings", "keys", "ending"]
+const PAGES := ["title", "rules", "stages", "memories", "custom", "codex", "achievements", "extra", "settings", "keys", "ending"]
 ## 終わりの言葉の1行が出る間（秒）
 const ENDING_STEP := 4.0
 ## 基本ルールの説明（初めてスタートを押したときと、ステージを選ぶ画面のボタンから）
@@ -111,6 +113,7 @@ func _ready() -> void:
 	_build_custom()
 	_build_codex()
 	_build_achievements()
+	_build_extra()
 	_build_settings()
 	_build_keys()
 	_build_ending()
@@ -167,14 +170,16 @@ func _build_title() -> void:
 	_title_crown = _text(p, Vector2(4, 4), 200, "", false, DIM)
 	_title_crown.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	# はじめて：そのまま1面へ（基本ルールはステージを選ぶ画面のボタンから）。遊んだことがあれば：つづきの面へ
-	_start_button = _button(p, "はじめる", Vector2(TITLE_X, 58), TITLE_W, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
-	_continue_button = _button(p, "つづき", Vector2(TITLE_X, 58), TITLE_W, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	_start_button = _button(p, "はじめる", Vector2(TITLE_X, 59), TITLE_W, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
+	_continue_button = _button(p, "つづき", Vector2(TITLE_X, 59), TITLE_W, func(): stage_chosen.emit(stage_ids.find(Regions.continue_id(progress))))
 	var pick := _button(p, "ステージを選ぶ", Vector2(TITLE_X, 74), TITLE_W, func(): open("stages"))
-	var custom := _button(p, "カスタム", Vector2(TITLE_X, 90), TITLE_W, func(): open("custom"))
-	var codex := _button(p, "図鑑", Vector2(TITLE_X, 106), TITLE_W, func(): open("codex"))
-	var settings := _button(p, "設定", Vector2(TITLE_X, 122), TITLE_W, func(): open("settings"))
-	var quit_btn := _button(p, "ゲームを閉じる", Vector2(TITLE_X, 138), TITLE_W, func(): get_tree().quit())
-	_title_help = _text(p, Vector2(0, 158), 320, "", false, DIM)
+	var extra := _button(p, "やりこみ", Vector2(TITLE_X, 89), TITLE_W, func(): open("extra"))
+	var custom := _button(p, "カスタム", Vector2(TITLE_X, 104), TITLE_W, func(): open("custom"))
+	var codex := _button(p, "図鑑", Vector2(TITLE_X, 119), TITLE_W, func(): open("codex"))
+	var settings := _button(p, "設定", Vector2(TITLE_X, 134), TITLE_W, func(): open("settings"))
+	var quit_btn := _button(p, "ゲームを閉じる", Vector2(TITLE_X, 149), TITLE_W, func(): get_tree().quit())
+	_title_help = _text(p, Vector2(0, 166), 320, "", false, DIM)
+	_help_on(extra, "試練の箱庭・勝ち抜き・鉄球の見た目・遊んだ記録")
 	_help_on(_start_button, "1面から遊ぶ")
 	_help_on(_continue_button, "いちばん先の面から遊ぶ")
 	_help_on(pick, "地方と面を選んで遊ぶ。星と記憶のかけらもここで見られる")
@@ -195,6 +200,7 @@ func _refresh_title() -> void:
 	var id := Regions.continue_id(progress)
 	_continue_button.text = "つづき（%s面）" % Regions.label(id)
 	if played:
+		var pc := Extras.percent(progress)
 		var stars := Regions.total_stars(progress)
 		var shards := Regions.total_shards(progress)
 		var max_stars := Regions.LIST.size() * 30
@@ -208,6 +214,7 @@ func _refresh_title() -> void:
 		else:
 			_title_crown.text = "★ %d / %d　　記憶のかけら ◆ %d / %d" % [stars, max_stars, shards, max_shards]
 			_title_crown.modulate = DIM
+		_title_crown.text += "\n%s（達成率 %d％）" % [Extras.title(progress), pc]
 		_title_crown.visible = true
 	else:
 		_title_crown.visible = false
@@ -345,7 +352,7 @@ func _stage_button(id: String, w: float, s: StageData = null) -> Button:
 	if s == null:
 		s = StageData.load_file("res://stages/%s.json" % id)
 	var label := Regions.label(id)
-	var shard := "◆" if progress.shards.has(id) else ""
+	var shard := ("◆" if progress.shards.has(id) else "") + ("◎" if progress.challenges.has(id) else "")
 	var open_ := Regions.unlocked(progress, id)
 	if not open_:
 		b.text = "%s\n？" % label
@@ -362,8 +369,10 @@ func _stage_button(id: String, w: float, s: StageData = null) -> Button:
 		if not open_:
 			_info.text = "ステージ %s\n前のステージを進めると開く" % label if not Regions.is_hidden(id) else "ステージ %s\n記憶のかけらを集めると開く" % label
 			return
-		_info.text = "ステージ %s　%s（%d×%d）\n目標 %dターン%s" % [label, s.name, s.size.x, s.size.y, s.par,
-			"　記憶のかけら ◆" if progress.shards.has(id) else ""]
+		_info.text = "ステージ %s　%s（%d×%d）　目標 %dターン" % [label, s.name, s.size.x, s.size.y, s.par]
+		# 挑戦は、一度クリアすると見える
+		if progress.cleared(id):
+			_info.text += "\n%s挑戦：%s" % ["◎ " if progress.challenges.has(id) else "", Challenges.text(Challenges.of(id))]
 	b.mouse_entered.connect(tell)
 	b.focus_entered.connect(tell)
 	if id == Regions.continue_id(progress):
@@ -402,7 +411,8 @@ func _refresh_stages() -> void:
 		if b.disabled:
 			b.text = "%s\n記憶のかけら %d個で開く" % [Regions.label(id), reg["need"][k]]
 		_hidden_row.add_child(b)
-	_region_info.text = "地方%d　%s　　★ %d / 30　　記憶のかけら ◆ %d / 10" % [region + 1, reg["name"], total, shards]
+	var dares: int = (reg["stages"] + reg["hidden"]).filter(func(id): return progress.challenges.has(id)).size()
+	_region_info.text = "地方%d　★ %d / 30　　記憶のかけら ◆ %d / 10　　挑戦 ◎ %d / %d" % [region + 1, total, shards, dares, reg["stages"].size() + reg["hidden"].size()]
 	if Regions.all_stars(progress):
 		_stages_crown.text = "★ 完全制覇！"
 		_stages_crown.modulate = GOLD
@@ -598,7 +608,7 @@ static func codex_model(id: String) -> VoxelModel:
 		"rope", "spare", "shard":
 			return PuzzleProps.item_model(id)
 		"ironball":
-			return HeroModel.ball_model(PuzzleBoard.HERO_BALL)
+			return HeroModel.ball_model("ball_1")
 		"ladder":
 			return PuzzleProps.ladder_item()
 	return null
@@ -641,6 +651,172 @@ func _refresh_achievements() -> void:
 		b.text = "%s %s　%s" % ["★" if on else "☆", a["name"], a["text"]]
 		b.modulate = Color(1, 0.92, 0.6) if on else Color(0.72, 0.75, 0.82)
 		_ach_list.add_child(b)
+
+# ---- やりこみ（2026-12-24。試練の箱庭・勝ち抜き・鉄球の見た目・遊んだ記録） ----
+
+const EXTRA_TABS := ["試練の箱庭", "勝ち抜き", "鉄球", "記録"]
+## 見ているタブ（EXTRA_TABS の番号）
+var extra_tab := 0
+var _extra_tabs: HBoxContainer
+var _extra_body: Control
+var _extra_info: Label
+var _extra_note: Label
+## 鉄球のタブで回して見せる鉄球
+var _extra_ball: StackSprite
+
+func _build_extra() -> void:
+	var p := _page("extra")
+	_text(p, Vector2(0, 4), 320, "やりこみ", true, GOLD)
+	_extra_note = _text(p, Vector2(214, 6), 100, "", false, DIM)
+	_extra_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_extra_tabs = HBoxContainer.new()
+	_extra_tabs.add_theme_constant_override("separation", 2)
+	_extra_tabs.position = Vector2(4, 20)
+	_extra_tabs.size = Vector2(312, 0)
+	_extra_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	p.add_child(_extra_tabs)
+	_extra_body = Control.new()
+	_extra_body.size = Vector2(320, 180)
+	_extra_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(_extra_body)
+	_extra_info = _text(p, Vector2(20, 136), 280, "", false, DIM)
+	_extra_info.size = Vector2(280, 22)
+	_back_button(p)
+
+func _refresh_extra() -> void:
+	_clear(_extra_tabs)
+	for i in EXTRA_TABS.size():
+		var b := _button(_extra_tabs, EXTRA_TABS[i], Vector2.ZERO, 58, func(): extra_tab = i; _refresh_extra())
+		if i == extra_tab:
+			b.modulate = GOLD
+	_clear(_extra_body)
+	_extra_ball = null
+	_extra_info.text = ""
+	_extra_note.text = "達成率 %d％" % Extras.percent(progress)
+	match extra_tab:
+		0:
+			_extra_trials()
+		1:
+			_extra_runs()
+		2:
+			_extra_balls()
+		_:
+			_extra_records()
+	_focus_page.call_deferred()
+
+## b にカーソルを重ねるか、キーで選ぶと、下に説明を出す。
+func _extra_tell(b: Button, text: String) -> void:
+	var tell := func(): _extra_info.text = text
+	b.mouse_entered.connect(tell)
+	b.focus_entered.connect(tell)
+
+func _extra_trials() -> void:
+	var n := Challenges.count(progress)
+	_text(_extra_body, Vector2(0, 38), 320, "達成した挑戦 ◎ %d / %d　　%d個ごとに1面開く" % [n, Challenges.total(), Extras.TRIAL_STEP], false, DIM)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 2)
+	grid.position = Vector2(29, 52)
+	_extra_body.add_child(grid)
+	var fresh := false
+	for id in Regions.TRIALS:
+		var b := Button.new()
+		UiText.style_button(b)
+		b.custom_minimum_size = Vector2(50, 18)
+		b.focus_mode = Control.FOCUS_NONE
+		var num := str(Regions.TRIALS.find(id) + 1)
+		if not Extras.trial_open(progress, id):
+			b.text = "%s　？" % num
+			b.disabled = true
+			b.tooltip_text = "挑戦を%d個達成すると開く" % Extras.trial_need(id)
+		else:
+			var s := StageData.load_file("res://stages/%s.json" % id)
+			var st := Progress.stars(progress.best[id], s.best, s.par) if progress.cleared(id) else 0
+			b.text = "%s %s" % [num, "★".repeat(st) + "☆".repeat(3 - st) if st > 0 else "NEW"]
+			_extra_tell(b, "試練%s　%s（%d×%d）\n目標 %dターン" % [num, s.name, s.size.x, s.size.y, s.par])
+			if st == 0 and not fresh:
+				fresh = true
+				b.set_meta("focus_first", true)
+			b.pressed.connect(func(): Sfx.play("ui_click"); stage_chosen.emit(stage_ids.find(id)))
+		grid.add_child(b)
+	if n < Extras.trial_need(Regions.TRIALS[-1]):
+		_extra_info.text = "挑戦は、クリアした面に1つずつある条件。\nステージを選ぶ画面で確かめられる。"
+
+func _extra_runs() -> void:
+	_text(_extra_body, Vector2(0, 38), 320, "続けて挑む。戻す・やり直すは使えず、%d回失敗でおわり" % Marathon.LIVES, false, DIM)
+	var y := 52.0
+	for c in Marathon.courses():
+		var open_ := Marathon.open(progress, c)
+		var best := Marathon.best_total(c) if open_ else 0
+		var rec: Dictionary = progress.runs.get(c["id"], {})
+		var text: String = "%s（%d面）" % [c["name"], c["stages"].size()] if open_ else "？？？"
+		if not rec.is_empty():
+			text += "　%dターン・失敗 %d回%s" % [rec["turns"], rec["miss"], "　★無傷" if rec["miss"] == 0 else ""]
+		elif open_:
+			text += "　まだ勝ち抜いていない"
+		var b := _button(_extra_body, text, Vector2(29, y), 262, func(): run_chosen.emit(c["id"]))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled = not open_
+		if open_:
+			_extra_tell(b, "目標ターン数の中でクリアしていく。\n全部の面が最短なら、合わせて %dターン" % best)
+		y += 14.0
+	_extra_info.text = "地方のぬしを倒すと、その地方に挑める。\nぬし5連戦は、最後のぬしを倒すと開く。"
+
+func _extra_balls() -> void:
+	var use := Extras.ball_in_use(progress)
+	_text(_extra_body, Vector2(0, 38), 320, "鉄球の見た目を選ぶ（強さは同じ）", false, DIM)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 2)
+	grid.position = Vector2(20, 52)
+	_extra_body.add_child(grid)
+	_extra_ball = StackSprite.new()
+	_extra_ball.camera = _codex_cam
+	_extra_ball.voxel_scale = 0.5
+	_extra_ball.always_redraw = true
+	_extra_ball.outline_color = PuzzleBoard.OUTLINE
+	_extra_ball.set_model(HeroModel.ball_model(use))
+	var holder := Node2D.new()
+	holder.position = Vector2(277, 84) - StackCamera.SCREEN_CENTER * 2.0
+	holder.scale = Vector2(2, 2)
+	_extra_body.add_child(holder)
+	holder.add_child(_extra_ball)
+	for ball in Extras.BALLS:
+		var open_ := Extras.ball_open(progress, ball)
+		var b := _button(grid, ball["name"] if open_ else Extras.ball_short(ball), Vector2.ZERO, 74, func(): ball_chosen.emit(ball["id"]); _refresh_extra())
+		if ball["id"] == use:
+			b.modulate = GOLD
+			b.set_meta("focus_first", true)
+		if not open_:
+			# 押せないが、開く条件はボタンに短く、重ねると下に出す
+			b.disabled = true
+			_extra_tell(b, Extras.ball_text(ball) + "と使える")
+			continue
+		_extra_tell(b, Extras.ball_text(ball))
+		var see := func(): if is_instance_valid(_extra_ball): _extra_ball.set_model(HeroModel.ball_model(ball["id"]))
+		b.mouse_entered.connect(see)
+		b.focus_entered.connect(see)
+
+func _extra_records() -> void:
+	_text(_extra_body, Vector2(0, 38), 320, "%s　　達成率 %d％" % [Extras.title(progress), Extras.percent(progress)], true, GOLD)
+	var left := PackedStringArray()
+	for v in Extras.parts(progress):
+		left.append("%s　%d / %d" % v)
+	var st := func(k: String) -> int: return int(progress.stats.get(k, 0.0))
+	var right := PackedStringArray(["遊んだ時間　%s" % Extras.time_text(progress.stats.get("secs", 0.0)), "進めたターン　%d" % st.call("turns"),
+		"鉄球を落とした　%d回" % st.call("drops"), "倒した敵　%d体" % st.call("kills"), "クリア　%d回" % st.call("clears"), "失敗　%d回" % st.call("fails")])
+	for i in 2:
+		var l := _text(_extra_body, Vector2(28 + i * 140, 58), 128, "\n".join([left, right][i]), false, Color(0.92, 0.94, 1.0))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		l.add_theme_constant_override("line_spacing", 2)
+	var next := ""
+	for t in Extras.TITLES:
+		if t[0] > Extras.percent(progress):
+			next = "次の称号は、達成率 %d％で" % t[0]
+			break
+	_extra_info.text = next
 
 # ---- カスタム ----
 
@@ -992,6 +1168,8 @@ func open(page_id: String) -> void:
 			_refresh_codex()
 		"achievements":
 			_refresh_achievements()
+		"extra":
+			_refresh_extra()
 		"settings":
 			_refresh_settings()
 		"keys":
@@ -1052,6 +1230,8 @@ func back() -> bool:
 func _process(delta: float) -> void:
 	if _codex_spin_wait > 0.0:
 		_codex_spin_wait = maxf(0.0, _codex_spin_wait - delta)
+	if visible and page == "extra" and _codex_cam != null:
+		_codex_cam.angle = wrapf(_codex_cam.angle + delta * 0.8, -PI, PI)
 	if visible and page == "codex" and _codex_cam != null and not _codex_drag and _codex_spin_wait <= 0.0:
 		_codex_cam.angle = wrapf(_codex_cam.angle + delta * 0.8, -PI, PI)
 	if visible and page == "ending":

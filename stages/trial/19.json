@@ -1,0 +1,40 @@
+{
+  "name": "五つの約束",
+  "points": "押し板は2つ、門と動く床は1つずつ。",
+  "hint": "鉄球は持ったままでも旗に着ける。影と狼に、押し板を踏ませる。",
+  "objectives": ["goal"],
+  "par": 28,
+  "best": 22,
+  "theme": "tower",
+  "hero_ball": true,
+  "start_dir": "S",
+  "heights": [
+    "2...0.22",
+    "200.2222",
+    "0000200.",
+    "0000200.",
+    "3300220.",
+    "00000200",
+    ".00.....",
+    "........"
+  ],
+  "objects": [
+    "........",
+    "@......G",
+    ".....T..",
+    "........",
+    ".....T..",
+    ".......T",
+    "..T.....",
+    "........"
+  ],
+  "entities": [
+    {"type": "shadow", "mirror": true, "cell": [4, 4]},
+    {"type": "wolf", "cell": [4, 5]},
+    {"type": "plate", "channel": "a", "cell": [2, 4]},
+    {"type": "gate", "channel": "a", "cell": [1, 3]},
+    {"type": "plate", "channel": "b", "cell": [2, 2]},
+    {"type": "lift", "channel": "b", "cells": [[4, 3]], "low": 0, "high": 2}
+  ],
+  "solution": ["S", "S", "drop:N", "N", "E", "E", "E", "drop:W", "W", "W", "N", "drop:S", "S", "E", "S", "E", "E", "N", "N", "E", "E", "E"]
+}

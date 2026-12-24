@@ -59,7 +59,11 @@ sprite stacking（輪切りのドット絵を重ねて3Dに見せる手法）の
   主人公・敵・ぬしは `VoxelGrid`（形の台）と `Figure`（人の骨組み）で作り、姿の名前で動く。`VoxelGrid` の模型は `voxels()` が空なので、`count()`・`get_voxel()`・`body()`（色のある所の高さと幅）を使う。
   敵の姿は `board.enemy_pose`（歩く4コマ・射手は撃つ前のターンに弓を引く・ぬしの痛い姿）。姿は面に入ってから1フレームに1つずつ作る（`_queue_poses`）。
   模型の一覧の絵は `xvfb-run -a godot --path . --rendering-driver opengl3 -s tools/model_sheet.gd -- --set=enemies --only=turtle,boss_turtle --out=/tmp/a.png --zoom=3`（set は enemies・hero・terrain・props）。
-- テストはGUTで209件、すべて通る（30秒ほど）。
+- 2026-12-24：デバッグとやりこみ（design.md 15章）。挑戦（`Challenges`、`stages/meta/challenges.json`）・試練の箱庭20面（`stages/trial/`、`Regions.TRIALS`。`all_ids()` には入らない）・
+  勝ち抜き（`Marathon`、main の mode "run"）・鉄球の見た目と達成率と称号（`Extras`）・遊んだ記録（`Progress.stats`）。はじめの画面の「やりこみ」（menus の extra、タブは `extra_tab`）。
+  面やルールを変えたら `tools/stage_gen/challenge.py`（挑戦を解き直して書く。`--options 12` でその面でできる条件の一覧）と `trial.py`（試練の手数・名前・ヒント）も走らせる。
+  `board.move_log`（はじめからの手）で挑戦を判定するので、戻す・やり直すで局面といっしょに戻す（`_with_log`）。実績は27個。
+- テストはGUTで231件、すべて通る（30秒ほど）。
 
 ## コマンド
 
@@ -78,7 +82,7 @@ godot --headless --export-release Windows   # 書き出し（先に mkdir -p bui
 - 画面の確認（クラウドでは `xvfb-run -a godot --path . --rendering-driver opengl3 ...`）：
   `godot --path . res://scenes/main.tscn -- --screenshot=out.png --stage=03 --moves=N,E,drop:S --angle=0.6`
   （`--near` 寄った大きさ、`--clean` 文字と印を消す（ストアの画像用）、`--select=0` 敵の動き、`--routes` 全員、`--far` 全体を見る、`--solve` 最短の手順でクリア、`--unlock` 全部開ける、`--frames=40`、
-  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--codex=turtle`（`:20` で説明を送る）図鑑のその項目、`--embedded` エディタの中で動いているときの設定の注意、`--seen` 図鑑を全部見たことに、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
+  `--menu`（`=stages`・`=memories`・`=custom`・`=codex`・`=settings`・`=ending` 終わりの言葉）はじめの画面、`--codex=turtle`（`:20` で説明を送る）図鑑のその項目、`--embedded` エディタの中で動いているときの設定の注意、`--seen` 図鑑を全部見たことに、`--extra=0` やりこみのタブ（0〜3）、`--challenge=12` 挑戦を先頭から12個達成したことに（ほかの引数より前に）、`--run=boss:1` 勝ち抜きで1回失敗したところ、`--ball=ball_meteor` 鉄球の見た目、`--solve=challenge` 挑戦の手順でクリア、`--stage=trial/01` 試練、`--points` ポイント、`--controls` 操作、`--hint` ヒントの窓、
   `--help-ready` ヒントとお手本のボタンが出たところ、`--demo=3` お手本の3手目、`--demo-end` お手本おわりの窓、`--bump=E` 歩けない向きへ押したところ、
   `--late=20` で `--solve` の最後の1手を20フレームあとに（倒した瞬間を写す。`--frames=29` など）、`--menu=keys` キーの割り当て、
   `--edit` 作る画面（`=settings` 設定の窓・`=link` 押し板のつなぎ先・`=warn` 注意の窓・`=hover` 指しているマス・`=enemies` 敵のタブ。ふつうはスライムの道を決めているところ）、`--stage=hidden/1a` 裏ステージ、`--region=1` ステージを選ぶ画面と瞳の記憶で見る地方（0 から）
@@ -112,7 +116,11 @@ scripts/puzzle/  パズルのルール（RefCounted、描画に依存しない�
   memories.gd        瞳の記憶（地方ごとの言葉）。【提案】
   stage_edit.gd      カスタムのステージを道具で書きかえる（作る画面のルール）。custom_stages.gd は保存と一覧
   window_fit.gd      ウィンドウで遊ぶときの大きさ（画面に収まる 640×360 の整数倍）と置く所
-  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・実績（achieved）。user://progress.json。設定（効果音・全画面・キー）は user://settings.json（クラウドで共有しない）。書くときは .tmp から入れかえて .bak を残す。星と star_goal（次の星の線）
+  progress.gd        クリアの記録・図鑑で見たもの（seen）・持ち帰ったかけら（shards）・見たもの（flags）・実績（achieved）。user://progress.json。設定（効果音・全画面・キー）は user://settings.json（クラウドで共有しない）・達成した挑戦・勝ち抜きの記録・遊んだ記録。書くときは .tmp から入れかえて .bak を残す。星と star_goal（次の星の線）
+  challenges.gd      挑戦：面ごとの条件の言葉・手の記録から数える（tally）・達成したか（met）・もうやぶったか（broken）
+  marathon.gd        勝ち抜き：コース・失敗3回・記録
+  extras.gd          試練が開く条件・鉄球の見た目・達成率と称号
+  solver_job.gd      PuzzleSolver を別のスレッドで（作る画面）
   achievements.gd    実績の一覧と、記録から取れたかを決める所。steam_link.gd は Steam へ送る（GodotSteam とアプリの番号があるときだけ）
   codex.gd           図鑑の一覧（id → 分類・名前・説明）
 scripts/play/    遊ぶ画面（ルールを持って描くだけの薄い層）
